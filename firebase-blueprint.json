@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Configuración general, moneda, reglas de alertas y metas de ahorro del usuario.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "currency": { "type": "string", "enum": ["USD", "NIO"] },
+        "alertSettings": {
+          "type": "object",
+          "description": "Reglas de alertas de vencimiento, liquidez y preferencias de notificaciones push de préstamos (enableLoanPushNotifications, notifyOverdueLoansPush)."
+        },
+        "dismissedAlertIds": { "type": "array" },
+        "goals": { "type": "array" },
+        "exchangeRates": { "type": "object" },
+        "quickTemplates": { "type": "array" },
+        "recurringRules": { "type": "array" },
+        "customCategories": { "type": "array" },
+        "categorizationRules": { "type": "array" },
+        "securitySettings": { "type": "object" },
+        "weeklyReportSettings": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "currency", "alertSettings", "dismissedAlertIds", "updatedAt"]
+    },
+    "FinancialAccount": {
+      "title": "FinancialAccount",
+      "description": "Cuenta bancaria, cuenta de ahorros, billetera digital o saldo en efectivo.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "type": { "type": "string", "enum": ["bank", "savings", "cash", "wallet"] },
+        "balance": { "type": "number" },
+        "initialBalance": { "type": "number" },
+        "institution": { "type": "string", "maxLength": 80 },
+        "accentColor": { "type": "string", "maxLength": 24 },
+        "active": { "type": "boolean" },
+        "currency": { "type": "string", "enum": ["USD", "NIO"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "type", "balance", "initialBalance", "accentColor", "active", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Movimiento de ingreso, gasto o transferencia vinculado a una cuenta, préstamo o suscripción.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "date": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "amount": { "type": "number" },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "accountId": { "type": "string", "maxLength": 128 },
+        "currency": { "type": "string", "enum": ["USD", "NIO"] },
+        "recurring": { "type": "boolean" },
+        "loanId": { "type": "string", "maxLength": 128 },
+        "subscriptionId": { "type": "string", "maxLength": 128 },
+        "isTransfer": { "type": "boolean" },
+        "transferGroupId": { "type": "string", "maxLength": 128 },
+        "transferAccountId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 250 },
+        "tags": { "type": "array" },
+        "receiptDataUrl": {
+          "type": "string",
+          "maxLength": 140000,
+          "pattern": "^data:image/(jpeg|png|webp);base64,"
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "date", "description", "amount", "type", "category", "recurring", "createdAt"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Préstamo recibido (deuda) o préstamo otorgado (por cobrar) con su tabla de amortización.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "counterparty": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "direction": { "type": "string", "enum": ["received", "granted"] },
+        "principalAmount": { "type": "number" },
+        "annualInterestRate": { "type": "number" },
+        "termCount": { "type": "number" },
+        "frequency": { "type": "string", "enum": ["monthly", "biweekly", "weekly"] },
+        "amortizationType": { "type": "string", "enum": ["french", "german", "simple"] },
+        "startDate": { "type": "string", "maxLength": 16 },
+        "firstPaymentDate": { "type": "string", "maxLength": 16 },
+        "graceDays": { "type": "number" },
+        "category": { "type": "string", "maxLength": 60 },
+        "currency": { "type": "string", "enum": ["USD", "NIO"] },
+        "notes": { "type": "string", "maxLength": 250 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "tags": { "type": "array" },
+        "receiptDataUrl": {
+          "type": "string",
+          "maxLength": 140000,
+          "pattern": "^data:image/(jpeg|png|webp);base64,"
+        },
+        "extraPrepaymentsTotal": { "type": "number" },
+        "installments": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "title", "counterparty", "direction", "principalAmount",
+        "annualInterestRate", "termCount", "frequency", "amortizationType",
+        "startDate", "firstPaymentDate", "graceDays", "category",
+        "extraPrepaymentsTotal", "installments", "createdAt", "updatedAt"
+      ]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Suscripción o pago recurrente mensual/anual/semanal con débito a la cuenta seleccionada.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "amount": { "type": "number" },
+        "cycle": { "type": "string", "enum": ["monthly", "yearly", "weekly"] },
+        "billingDay": { "type": "number" },
+        "nextBillingDate": { "type": "string", "maxLength": 16, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "accountId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "autoDebit": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "paused", "cancelled"] },
+        "lastDebitedDate": { "type": "string", "maxLength": 16 },
+        "notes": { "type": "string", "maxLength": 250 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "provider", "amount", "cycle", "billingDay",
+        "nextBillingDate", "accountId", "category", "autoDebit", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CategoryBudget": {
+      "title": "CategoryBudget",
+      "description": "Presupuesto mensual asignado por categoría de gasto.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "monthlyLimit": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "category", "monthlyLimit", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Configuración y preferencias privadas del espacio financiero del usuario."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/FinancialAccount" },
+      "description": "Cuentas bancarias, ahorros y efectivo propiedad del usuario."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Movimientos financieros registrados por el usuario."
+    },
+    "/users/{userId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "Préstamos recibidos y otorgados con calendario de cuotas."
+    },
+    "/users/{userId}/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "Suscripciones recurrentes vinculadas a una cuenta de débito."
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/CategoryBudget" },
+      "description": "Límites presupuestarios mensuales por categoría."
+    }
+  }
+}

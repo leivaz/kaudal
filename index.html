@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kaudal — Gestión Financiera y Préstamos</title>
+    <meta
+      name="description"
+      content="Plataforma financiera integral con reportes estadísticos, gestión de cuentas, préstamos, suscripciones y flujo de caja."
+    />
+    <meta property="og:title" content="Kaudal — Gestión Financiera y Préstamos" />
+    <meta
+      property="og:description"
+      content="Plataforma financiera integral con reportes estadísticos, gestión de cuentas, préstamos, suscripciones y flujo de caja."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#F4F6FB" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Kaudal" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-[#F4F6FB] text-slate-900 dark:bg-[#070B14] dark:text-slate-100 antialiased selection:bg-indigo-500/15 selection:text-indigo-800 dark:selection:text-indigo-300">
+    <div id="root">
+      <div
+        id="kaudal-boot-splash"
+        style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;text-align:center;"
+      >
+        <div
+          style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#4f46e5,#3730a3);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 25px -5px rgba(79,70,229,0.35);margin-bottom:16px;"
+        >
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 3v18h18" />
+            <path d="M18 17V9" />
+            <path d="M13 17V5" />
+            <path d="M8 17v-3" />
+          </svg>
+        </div>
+        <div id="kaudal-boot-title" style="font-size:18px;font-weight:700;letter-spacing:-0.02em;">
+          Kaudal
+        </div>
+        <div id="kaudal-boot-status" style="margin-top:6px;font-size:13px;opacity:0.7;">
+          Cargando tu espacio financiero...
+        </div>
+        <div
+          id="kaudal-boot-actions"
+          style="display:none;margin-top:18px;gap:10px;flex-wrap:wrap;justify-content:center;"
+        >
+          <button
+            type="button"
+            onclick="window.location.reload()"
+            style="height:40px;padding:0 16px;border-radius:12px;border:1px solid rgba(148,163,184,0.35);background:transparent;color:inherit;font-size:13px;font-weight:600;cursor:pointer;"
+          >
+            Reintentar
+          </button>
+          <button
+            type="button"
+            onclick="window.__kaudalResetAndReload && window.__kaudalResetAndReload()"
+            style="height:40px;padding:0 16px;border-radius:12px;border:none;background:#4f46e5;color:#ffffff;font-size:13px;font-weight:600;cursor:pointer;"
+          >
+            Limpiar caché y recargar
+          </button>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        try {
+          if (localStorage.getItem('kaudal-dark-mode-v1') === 'true') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+
+        var RELOAD_GUARD_KEY = 'kaudal-boot-auto-recover-at';
+        var lastBootError = '';
+        window.__kaudalDeferredPrompt = window.__kaudalDeferredPrompt || null;
+
+        window.addEventListener('beforeinstallprompt', function (e) {
+          e.preventDefault();
+          window.__kaudalDeferredPrompt = e;
+          window.dispatchEvent(new CustomEvent('kaudal:pwa-prompt-ready'));
+        });
+
+        window.addEventListener('appinstalled', function () {
+          window.__kaudalDeferredPrompt = null;
+          window.dispatchEvent(new CustomEvent('kaudal:pwa-installed'));
+        });
+
+        window.__kaudalResetAndReload = function () {
+          var finish = function () {
+            try {
+              var url = new URL(window.location.href);
+              url.searchParams.set('_r', String(Date.now()));
+              window.location.replace(url.toString());
+            } catch (e) {
+              window.location.reload();
+            }
+          };
+
+          try {
+            var tasks = [];
+            if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(
+                    regs.map(function (reg) {
+                      return reg.unregister();
+                    })
+                  );
+                })
+              );
+            }
+            if ('caches' in window && caches.keys) {
+              tasks.push(
+                caches.keys().then(function (keys) {
+                  return Promise.all(
+                    keys.map(function (key) {
+                      return caches.delete(key);
+                    })
+                  );
+                })
+              );
+            }
+            Promise.all(tasks).then(finish, finish);
+            setTimeout(finish, 2000);
+          } catch (e) {
+            finish();
+          }
+        };
+
+        function showBootFallback(reason) {
+          if (window.__KAUDAL_MOUNTED__) return;
+          var statusEl = document.getElementById('kaudal-boot-status');
+          var actionsEl = document.getElementById('kaudal-boot-actions');
+          if (statusEl) {
+            statusEl.textContent =
+              reason ||
+              'La aplicación tardó demasiado en iniciar. Limpia la caché para cargar la versión más reciente.';
+            statusEl.style.maxWidth = '340px';
+            statusEl.style.opacity = '0.9';
+          }
+          if (actionsEl) {
+            actionsEl.style.display = 'flex';
+          }
+        }
+
+        function tryAutoRecoverOnce(reason) {
+          if (window.__KAUDAL_MOUNTED__) return;
+          lastBootError = reason || lastBootError;
+          try {
+            var prev = Number(sessionStorage.getItem(RELOAD_GUARD_KEY) || '0');
+            if (Date.now() - prev > 30000) {
+              sessionStorage.setItem(RELOAD_GUARD_KEY, String(Date.now()));
+              window.__kaudalResetAndReload();
+              return;
+            }
+          } catch (e) {}
+          showBootFallback(
+            'No se pudo iniciar la aplicación (' +
+              (lastBootError || 'error de carga') +
+              '). Limpia la caché para continuar.'
+          );
+        }
+
+        window.addEventListener(
+          'error',
+          function (event) {
+            if (window.__KAUDAL_MOUNTED__) return;
+            var target = event && event.target;
+            if (
+              target &&
+              (target.tagName === 'SCRIPT' || target.tagName === 'LINK')
+            ) {
+              tryAutoRecoverOnce('recurso desactualizado');
+              return;
+            }
+            if (event && event.message) {
+              lastBootError = String(event.message).slice(0, 120);
+              showBootFallback(
+                'Error al iniciar: ' + lastBootError + '. Prueba limpiar la caché.'
+              );
+            }
+          },
+          true
+        );
+
+        window.addEventListener('unhandledrejection', function (event) {
+          if (window.__KAUDAL_MOUNTED__) return;
+          var reason = event && event.reason;
+          var msg =
+            reason && reason.message ? String(reason.message) : String(reason || '');
+          if (
+            /Loading chunk|Failed to fetch dynamically imported module|Importing a module script failed|MIME type/i.test(
+              msg
+            )
+          ) {
+            tryAutoRecoverOnce('versión desactualizada en caché');
+          }
+        });
+
+        setTimeout(function () {
+          if (!window.__KAUDAL_MOUNTED__) {
+            showBootFallback(
+              lastBootError
+                ? 'Error al cargar (' + lastBootError + '). Toca "Limpiar caché y recargar".'
+                : 'La carga está tardando más de lo normal. Toca "Limpiar caché y recargar".'
+            );
+          }
+        }, 10000);
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

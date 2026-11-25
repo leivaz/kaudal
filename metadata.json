@@ -1,0 +1,6 @@
+{
+  "name": "Kaudal — Gestión Financiera y Préstamos",
+  "description": "Plataforma financiera integral con reportes estadísticos, gestión bidireccional de préstamos, calendarios de pago, alertas inteligentes y simuladores de liquidez y amortización.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
