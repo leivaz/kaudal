@@ -143,8 +143,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </button>
 
-        {/* Grouped Utility Controls Menu (sm+ keeps bar clean, mobile already uses Más sheet) */}
-        <div ref={menuRef} className="relative hidden sm:block">
+        {/* Grouped Utility Controls Menu (tablet only; mobile uses Más sheet, desktop uses Sidebar) */}
+        <div ref={menuRef} className="relative hidden sm:block lg:hidden">
           <button
             type="button"
             onClick={() => setSettingsMenuOpen((prev) => !prev)}

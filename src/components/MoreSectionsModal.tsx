@@ -3,7 +3,6 @@ import {
   ArrowRightLeft,
   BarChart3,
   BellRing,
-  Calendar,
   Coins,
   CreditCard,
   Database,
@@ -14,12 +13,9 @@ import {
   Landmark,
   Lock,
   Moon,
-  PiggyBank,
   Repeat,
   ShieldCheck,
-  Sparkles,
   Sun,
-  Users,
   X,
   Zap,
 } from 'lucide-react';
@@ -68,55 +64,15 @@ export const MoreSectionsModal: React.FC<MoreSectionsModalProps> = ({
     action: () => void;
   }[] = [
     {
-      label: 'Por cobrar',
-      icon: Users,
-      action: () => onSelectView('loans', 'granted'),
-    },
-    {
-      label: 'Metas de ahorro',
-      icon: PiggyBank,
-      action: () => onSelectView('accounts'),
-    },
-    {
-      label: 'Análisis',
-      icon: BarChart3,
-      action: () => onSelectView('analytics', 'stats'),
+      label: 'Préstamos y Deudas',
+      icon: Landmark,
+      action: () => onSelectView('loans'),
     },
     {
       label: 'Suscripciones',
       icon: CreditCard,
       action: () => onSelectView('subscriptions'),
     },
-    {
-      label: 'Deudas y Préstamos',
-      icon: Landmark,
-      action: () => onSelectView('loans', 'received'),
-    },
-    ...(onOpenRecurringModal
-      ? [
-          {
-            label: 'Plantillas 1-toque',
-            icon: Zap,
-            action: () => onOpenRecurringModal('templates'),
-          },
-          {
-            label: 'Recurrentes auto',
-            icon: Repeat,
-            action: () => onOpenRecurringModal('recurring'),
-          },
-          {
-            label: 'Auto-categoría',
-            icon: Sparkles,
-            action: () => onOpenRecurringModal('categorization'),
-          },
-        ]
-      : [
-          {
-            label: 'Recurrentes',
-            icon: Repeat,
-            action: () => onSelectView('transactions'),
-          },
-        ]),
     ...(onOpenBudgets
       ? [
           {
@@ -126,15 +82,26 @@ export const MoreSectionsModal: React.FC<MoreSectionsModalProps> = ({
           },
         ]
       : []),
-    ...(onOpenExchangeRates
+    ...(onOpenRecurringModal
       ? [
           {
-            label: 'Tasas de cambio',
-            icon: ArrowRightLeft,
-            action: onOpenExchangeRates,
+            label: 'Automatizaciones',
+            icon: Zap,
+            action: () => onOpenRecurringModal('templates'),
           },
         ]
-      : []),
+      : [
+          {
+            label: 'Recurrentes',
+            icon: Repeat,
+            action: () => onSelectView('transactions'),
+          },
+        ]),
+    {
+      label: 'Reportes y PDF',
+      icon: BarChart3,
+      action: () => onSelectView('analytics', 'stats'),
+    },
     ...(onOpenWeeklyReport
       ? [
           {
@@ -147,7 +114,7 @@ export const MoreSectionsModal: React.FC<MoreSectionsModalProps> = ({
     ...(onOpenSecurityModal
       ? [
           {
-            label: pinEnabled ? 'PIN activo (15m)' : 'PIN seguridad',
+            label: pinEnabled ? 'PIN y Reportes (ON)' : 'PIN y Reportes',
             icon: ShieldCheck,
             action: () => onOpenSecurityModal('pin'),
           },
@@ -158,11 +125,15 @@ export const MoreSectionsModal: React.FC<MoreSectionsModalProps> = ({
       icon: BellRing,
       action: () => onSelectView('alerts'),
     },
-    {
-      label: 'Estados y PDF',
-      icon: Calendar,
-      action: () => onSelectView('analytics', 'statements'),
-    },
+    ...(onOpenExchangeRates
+      ? [
+          {
+            label: 'Tasas de cambio',
+            icon: ArrowRightLeft,
+            action: onOpenExchangeRates,
+          },
+        ]
+      : []),
     {
       label: 'Datos y Respaldo',
       icon: Database,
