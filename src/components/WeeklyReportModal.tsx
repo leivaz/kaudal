@@ -130,7 +130,6 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
 
       setShowEmailOptions((prev) => !prev);
     } catch {
-      // If native file share was cancelled or failed, reveal fallback email choices
       setShowEmailOptions(true);
     } finally {
       setGeneratingPdf(false);

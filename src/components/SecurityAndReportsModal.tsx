@@ -663,10 +663,10 @@ export const SecurityAndReportsModal: React.FC<SecurityAndReportsModalProps> = (
           ) : (
             <form onSubmit={handleSaveReportSettings} className="space-y-4">
               <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-4 text-xs text-slate-700 dark:border-indigo-900/40 dark:bg-indigo-950/25 dark:text-slate-300">
-                Cada lunes la app genera automáticamente el resumen cerrado de
-                la semana (saldos de cuentas, patrimonio neto, ingresos, gastos
-                y movimientos) y te avisa para verlo o enviarlo por correo o
-                WhatsApp.
+                Cada lunes la app prepara automáticamente el resumen cerrado de
+                la semana (saldos, patrimonio neto, ingresos, gastos y
+                movimientos) y te avisa para verlo, descargarlo en PDF/CSV o
+                enviarlo desde tu propio correo.
               </div>
 
               <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 dark:border-slate-800 dark:bg-[#151F34]">
