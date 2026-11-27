@@ -119,12 +119,14 @@ export const NewTransactionModal: React.FC<{
 
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const receiptScanInputRef = useRef<HTMLInputElement | null>(null);
+  const autoScanTriggeredRef = useRef(false);
 
   useEffect(() => {
-    if (!autoScanReceipt || isEdit) return;
+    if (!autoScanReceipt || isEdit || autoScanTriggeredRef.current) return;
+    autoScanTriggeredRef.current = true;
     const timer = window.setTimeout(() => {
       receiptScanInputRef.current?.click();
-    }, 120);
+    }, 50);
     return () => window.clearTimeout(timer);
   }, [autoScanReceipt, isEdit]);
 
@@ -237,7 +239,8 @@ export const NewTransactionModal: React.FC<{
           defaultCurrency: txCurrency,
         }),
       });
-      const payload = (await resp.json()) as {
+      const rawText = await resp.text();
+      let payload: {
         error?: string;
         description?: string;
         amount?: number | null;
@@ -246,10 +249,39 @@ export const NewTransactionModal: React.FC<{
         currency?: CurrencyCode;
         category?: string;
         notes?: string;
-      };
+      } = {};
+      if (rawText.trim()) {
+        try {
+          const parsedJson: unknown = JSON.parse(rawText);
+          if (parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson)) {
+            payload = parsedJson as typeof payload;
+          }
+        } catch {
+          if (!resp.ok) {
+            throw new Error(
+              resp.status === 404 || resp.status === 405
+                ? 'El servicio de escaneo con IA no está disponible en este servidor.'
+                : `El servidor respondió con un formato inesperado (HTTP ${resp.status}).`
+            );
+          }
+          throw new Error(
+            'El servicio de escaneo devolvió una respuesta no válida.'
+          );
+        }
+      }
       if (!resp.ok) {
         throw new Error(
-          payload.error || 'No se pudo analizar el recibo en este momento.'
+          payload.error ||
+            (resp.status === 404 || resp.status === 405
+              ? `El servicio de escaneo con IA no está disponible en este servidor (HTTP ${resp.status}).`
+              : resp.status === 413
+              ? 'La imagen es demasiado pesada para analizarla. Intenta con una foto más pequeña.'
+              : `No se pudo analizar el recibo en este momento (HTTP ${resp.status}).`)
+        );
+      }
+      if (!rawText.trim()) {
+        throw new Error(
+          'El servicio de escaneo devolvió una respuesta vacía. Verifica la configuración del servidor e intenta de nuevo.'
         );
       }
 

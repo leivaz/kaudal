@@ -135,7 +135,17 @@ app.post('/api/receipts/scan', async (req: Request, res: Response) => {
       },
     });
 
-    const rawText = (response.text ?? '{}').trim();
+    const rawText = String(response.text ?? '')
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    if (!rawText) {
+      res.status(502).json({
+        error: 'El modelo no devolvió datos legibles del recibo. Intenta con otra foto.',
+      });
+      return;
+    }
     const parsed = JSON.parse(rawText) as {
       description?: string;
       amount?: number;
