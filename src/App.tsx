@@ -2491,6 +2491,18 @@ export default function App() {
             <div className="mt-3">
               <PWAInstallButton variant="card" />
             </div>
+
+            <div className="mt-5 border-t border-slate-100 pt-3.5 text-center text-[11px] text-slate-400 dark:border-slate-800/80 dark:text-slate-500">
+              Creada por{' '}
+              <a
+                href="https://nexowear.net"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-indigo-600 transition-colors hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+              >
+                Nexowear.net
+              </a>
+            </div>
           </div>
         </div>
         <OfflineIndicator />

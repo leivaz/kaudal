@@ -318,6 +318,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span>Cerrar Sesión</span>
           </button>
         )}
+
+        <div className="pt-2 text-center text-[11px] text-slate-400 dark:text-slate-500">
+          Creada por{' '}
+          <a
+            href="https://nexowear.net"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-slate-600 transition-colors hover:text-indigo-600 dark:text-slate-300 dark:hover:text-indigo-400"
+          >
+            Nexowear.net
+          </a>
+        </div>
       </div>
     </div>
   );

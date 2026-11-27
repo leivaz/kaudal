@@ -336,6 +336,18 @@ export const MoreSectionsModal: React.FC<MoreSectionsModalProps> = ({
         <div className="mt-4">
           <PWAInstallButton variant="card" />
         </div>
+
+        <div className="mt-4 border-t border-slate-200/70 pt-3 text-center text-[11px] text-slate-400 dark:border-slate-800/80 dark:text-slate-500">
+          Kaudal · Creada por{' '}
+          <a
+            href="https://nexowear.net"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-semibold text-indigo-600 transition-colors hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300"
+          >
+            Nexowear.net
+          </a>
+        </div>
       </div>
     </div>
   );

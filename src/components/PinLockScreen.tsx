@@ -341,6 +341,17 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
             <span>Tus saldos permanecen ocultos hasta desbloquear</span>
           </div>
+          <div className="mt-2 text-center text-[10px] text-slate-400 dark:text-slate-500">
+            Kaudal · Creada por{' '}
+            <a
+              href="https://nexowear.net"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-slate-500 transition-colors hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
+            >
+              Nexowear.net
+            </a>
+          </div>
         </div>
       </div>
     </div>
