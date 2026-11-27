@@ -52,7 +52,7 @@ app.post('/api/receipts/scan', async (req: Request, res: Response) => {
       return;
     }
 
-    const { GoogleGenAI, Type } = await import('@google/genai');
+    const { GoogleGenAI, ThinkingLevel, Type } = await import('@google/genai');
     const ai = new GoogleGenAI({
       apiKey,
       httpOptions: {
@@ -95,6 +95,9 @@ app.post('/api/receipts/scan', async (req: Request, res: Response) => {
         ],
       },
       config: {
+        thinkingConfig: {
+          thinkingLevel: ThinkingLevel.LOW,
+        },
         systemInstruction:
           'Eres un extractor de recibos y comprobantes financieros para Nicaragua y Latinoamérica. Responde exclusivamente en JSON válido con los campos solicitados.',
         responseMimeType: 'application/json',

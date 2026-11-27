@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import process from 'node:process';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 type VercelLikeRequest = IncomingMessage & {
   body?: unknown;
@@ -177,6 +177,9 @@ export default async function handler(
         ],
       },
       config: {
+        thinkingConfig: {
+          thinkingLevel: ThinkingLevel.LOW,
+        },
         systemInstruction:
           'Eres un extractor de recibos y comprobantes financieros para Nicaragua y Latinoamérica. Responde exclusivamente en JSON válido con los campos solicitados.',
         responseMimeType: 'application/json',
