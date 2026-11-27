@@ -472,45 +472,60 @@ export async function buildWeeklyReportPDF(
 
   // Top Header Banner
   doc.setFillColor(11, 16, 33);
-  doc.roundedRect(margin, y, contentW, 28, 3, 3, 'F');
-  doc.setTextColor(165, 180, 252);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.5);
-  doc.text('KAUDAL - REPORTE SEMANAL', margin + 5, y + 7);
-
+  doc.roundedRect(margin, y, contentW, 29, 3, 3, 'F');
+  doc.setFillColor(79, 70, 229);
+  doc.roundedRect(margin + 5, y + 5.5, 44, 5.2, 1.5, 1.5, 'F');
   doc.setTextColor(255, 255, 255);
-  doc.setFontSize(14);
-  doc.text('Resumen de Cuentas y Movimientos', margin + 5, y + 14.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.text('KAUDAL  |  REPORTE VISUAL', margin + 7, y + 9.1);
+
+  doc.setFontSize(14.5);
+  doc.text('Resumen Financiero Semanal', margin + 5, y + 17.2);
 
   doc.setTextColor(203, 213, 225);
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
+  doc.setFontSize(8.8);
   doc.text(
     pdfSafe(
-      `Periodo: ${report.periodLabel}  |  ${report.txCount} movimientos  |  Moneda base: ${currency}`
+      `Periodo: ${report.periodLabel}   |   ${report.txCount} movimientos   |   Moneda base: ${currency}`
     ),
     margin + 5,
-    y + 21.5
+    y + 23.8
   );
-  y += 34;
+  y += 35;
 
-  // KPI Summary Grid (2x2)
-  const kpis = [
+  // Color-coded KPI Summary Grid (2x2)
+  const kpis: {
+    label: string;
+    value: string;
+    accent: [number, number, number];
+    valueColor: [number, number, number];
+  }[] = [
     {
-      label: 'Saldo en cuentas',
+      label: 'SALDO EN CUENTAS',
       value: formatCurrency(report.liquidCash, currency),
+      accent: [79, 70, 229],
+      valueColor: [15, 23, 42],
     },
     {
-      label: 'Patrimonio neto',
+      label: 'PATRIMONIO NETO',
       value: formatCurrency(report.netWorth, currency),
+      accent: [16, 185, 129],
+      valueColor:
+        report.netWorth >= 0 ? [5, 150, 105] : [225, 29, 72],
     },
     {
-      label: 'Ingresos de la semana',
+      label: 'INGRESOS DE LA SEMANA',
       value: `+${formatCurrency(report.incomeTotal, currency)}`,
+      accent: [16, 185, 129],
+      valueColor: [5, 150, 105],
     },
     {
-      label: 'Gastos de la semana',
+      label: 'GASTOS DE LA SEMANA',
       value: `-${formatCurrency(report.expenseTotal, currency)}`,
+      accent: [244, 63, 94],
+      valueColor: [225, 29, 72],
     },
   ];
   const cardW = (contentW - 4) / 2;
@@ -518,46 +533,209 @@ export async function buildWeeklyReportPDF(
     const col = i % 2;
     const row = Math.floor(i / 2);
     const cx = margin + col * (cardW + 4);
-    const cy = y + row * 17;
+    const cy = y + row * 17.5;
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
-    doc.roundedRect(cx, cy, cardW, 14.5, 2, 2, 'FD');
+    doc.roundedRect(cx, cy, cardW, 15, 2.2, 2.2, 'FD');
+    doc.setFillColor(...kpis[i].accent);
+    doc.roundedRect(cx, cy, 2.2, 15, 1, 1, 'F');
+
     doc.setTextColor(100, 116, 139);
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
-    doc.text(pdfSafe(kpis[i].label), cx + 3.5, cy + 5.2);
-    doc.setTextColor(15, 23, 42);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
-    doc.text(pdfSafe(kpis[i].value), cx + 3.5, cy + 11.2);
+    doc.setFontSize(7.2);
+    doc.text(pdfSafe(kpis[i].label), cx + 5, cy + 5.2);
+
+    doc.setTextColor(...kpis[i].valueColor);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(pdfSafe(kpis[i].value), cx + 5, cy + 11.8);
   }
-  y += 37;
+  y += 38;
 
   // Net Flow + Loans Strip
-  doc.setTextColor(51, 65, 85);
-  doc.setFont('helvetica', 'normal');
+  doc.setFillColor(238, 242, 255);
+  doc.setDrawColor(199, 210, 254);
+  doc.roundedRect(margin, y, contentW, 9.5, 2, 2, 'FD');
+  doc.setTextColor(49, 46, 129);
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.text(
     pdfSafe(
       `Flujo neto semanal: ${report.netFlow >= 0 ? '+' : ''}${formatCurrency(
         report.netFlow,
         currency
-      )}   |   Por cobrar: +${formatCurrency(
+      )}     |     Por cobrar: +${formatCurrency(
         report.receivableTotal,
         currency
-      )}   |   Por pagar: -${formatCurrency(report.payableTotal, currency)}`
+      )}     |     Por pagar: -${formatCurrency(report.payableTotal, currency)}`
     ),
-    margin,
-    y
+    pageW / 2,
+    y + 6.1,
+    { align: 'center' }
   );
-  y += 8;
+  y += 15;
 
-  // Accounts Section
-  ensureSpace(16);
+  // Visual Chart Block: Weekly Comparison Bar Chart + Expense Breakdown Bars
+  ensureSpace(56);
+  const chartBoxH = 50;
+  const leftBoxW = (contentW - 4) * 0.48;
+  const rightBoxW = (contentW - 4) * 0.52;
+  const rightBoxX = margin + leftBoxW + 4;
+
+  // Left Chart: Esta semana vs Semana anterior (Ingresos vs Gastos)
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(margin, y, leftBoxW, chartBoxH, 2.5, 2.5, 'FD');
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('Comparativa semanal', margin + 4, y + 6.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.2);
+  doc.setTextColor(100, 116, 139);
+  doc.text('Ingresos (verde) vs. Gastos (rojo)', margin + 4, y + 10.8);
+
+  const chartMax = Math.max(
+    report.incomeTotal,
+    report.expenseTotal,
+    report.prevIncomeTotal,
+    report.prevExpenseTotal,
+    1
+  );
+  const plotBottom = y + 40;
+  const plotMaxH = 22;
+
+  // Baseline & mid gridline
+  doc.setDrawColor(226, 232, 240);
+  doc.line(margin + 5, plotBottom, margin + leftBoxW - 5, plotBottom);
+  doc.line(
+    margin + 5,
+    plotBottom - plotMaxH / 2,
+    margin + leftBoxW - 5,
+    plotBottom - plotMaxH / 2
+  );
+
+  const barW = 10;
+  const drawBar = (
+    bx: number,
+    val: number,
+    color: [number, number, number],
+    shortLabel: string
+  ) => {
+    const bh = Math.max(val > 0 ? 1.8 : 0.6, (val / chartMax) * plotMaxH);
+    doc.setFillColor(...color);
+    doc.roundedRect(bx, plotBottom - bh, barW, bh, 1, 1, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(51, 65, 85);
+    doc.text(pdfSafe(shortLabel), bx + barW / 2, plotBottom - bh - 1.5, {
+      align: 'center',
+    });
+  };
+
+  const g1x = margin + 12;
+  const g2x = margin + leftBoxW * 0.56;
+  drawBar(
+    g1x,
+    report.prevIncomeTotal,
+    [110, 231, 183],
+    formatCurrency(report.prevIncomeTotal, currency)
+  );
+  drawBar(
+    g1x + 12,
+    report.prevExpenseTotal,
+    [253, 164, 175],
+    formatCurrency(report.prevExpenseTotal, currency)
+  );
+  drawBar(
+    g2x,
+    report.incomeTotal,
+    [16, 185, 129],
+    formatCurrency(report.incomeTotal, currency)
+  );
+  drawBar(
+    g2x + 12,
+    report.expenseTotal,
+    [244, 63, 94],
+    formatCurrency(report.expenseTotal, currency)
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(71, 85, 105);
+  doc.text('Sem. anterior', g1x + 11, plotBottom + 4.8, { align: 'center' });
+  doc.text('Esta semana', g2x + 11, plotBottom + 4.8, { align: 'center' });
+
+  // Right Chart: Top Expense Categories Visual Bars
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(rightBoxX, y, rightBoxW, chartBoxH, 2.5, 2.5, 'FD');
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('Gastos por categoria', rightBoxX + 4, y + 6.5);
+
+  const catColors: [number, number, number][] = [
+    [79, 70, 229],
+    [16, 185, 129],
+    [245, 158, 11],
+    [244, 63, 94],
+    [139, 92, 246],
+  ];
+
+  if (report.topExpenseCategories.length === 0) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      'Sin gastos registrados en este periodo.',
+      rightBoxX + 4,
+      y + 22
+    );
+  } else {
+    let cy = y + 12.5;
+    const barTrackW = rightBoxW - 8;
+    for (let idx = 0; idx < report.topExpenseCategories.length; idx++) {
+      const cat = report.topExpenseCategories[idx];
+      const color = catColors[idx % catColors.length];
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.4);
+      doc.setTextColor(30, 41, 59);
+      const catLabel = pdfSafe(cat.category);
+      doc.text(
+        catLabel.length > 22 ? `${catLabel.slice(0, 20)}..` : catLabel,
+        rightBoxX + 4,
+        cy
+      );
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(71, 85, 105);
+      doc.text(
+        pdfSafe(`${formatCurrency(cat.amount, currency)} (${cat.pct}%)`),
+        rightBoxX + rightBoxW - 4,
+        cy,
+        { align: 'right' }
+      );
+
+      // Track & colored fill bar
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(rightBoxX + 4, cy + 1.3, barTrackW, 2.3, 0.8, 0.8, 'F');
+      const fillW = Math.max(2, (cat.pct / 100) * barTrackW);
+      doc.setFillColor(...color);
+      doc.roundedRect(rightBoxX + 4, cy + 1.3, fillW, 2.3, 0.8, 0.8, 'F');
+      cy += 7.1;
+    }
+  }
+  y += chartBoxH + 7;
+
+  // Accounts Section with proportional balance bars
+  ensureSpace(18);
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text('Saldos por cuenta', margin, y);
+  doc.text('Distribucion por cuenta', margin, y);
   y += 5;
 
   if (report.accounts.length === 0) {
@@ -567,51 +745,47 @@ export async function buildWeeklyReportPDF(
     doc.text('Sin cuentas activas registradas.', margin, y);
     y += 6;
   } else {
+    const maxAccPositive = Math.max(
+      ...report.accounts.map((a) => Math.max(0, a.balance)),
+      1
+    );
     for (const acc of report.accounts) {
-      ensureSpace(7);
+      ensureSpace(9.5);
       const accCurr = getAccountCurrency(acc, currency);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
       doc.setTextColor(30, 41, 59);
       doc.text(pdfSafe(`${acc.name} (${accCurr})`), margin + 2, y);
-      doc.setFont('helvetica', 'bold');
-      doc.text(pdfSafe(formatCurrency(acc.balance, accCurr)), pageW - margin, y, {
-        align: 'right',
-      });
-      y += 5.5;
-    }
-  }
-  y += 3;
-
-  // Top Expense Categories
-  if (report.topExpenseCategories.length > 0) {
-    ensureSpace(16);
-    doc.setTextColor(15, 23, 42);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
-    doc.text('Principales categorias de gasto', margin, y);
-    y += 5.5;
-
-    for (const cat of report.topExpenseCategories) {
-      ensureSpace(7);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9);
-      doc.setTextColor(51, 65, 85);
-      doc.text(pdfSafe(`${cat.category} (${cat.pct}%)`), margin + 2, y);
-      doc.setFont('helvetica', 'bold');
       doc.text(
-        pdfSafe(formatCurrency(cat.amount, currency)),
+        pdfSafe(formatCurrency(acc.balance, accCurr)),
         pageW - margin,
         y,
         { align: 'right' }
       );
-      y += 5.2;
-    }
-    y += 3;
-  }
 
-  // Transactions Section
-  ensureSpace(16);
+      // Visual bar
+      doc.setFillColor(241, 245, 249);
+      doc.roundedRect(margin + 2, y + 1.5, contentW - 2, 2.2, 0.8, 0.8, 'F');
+      const ratio = acc.balance > 0 ? Math.min(1, acc.balance / maxAccPositive) : 0;
+      if (ratio > 0) {
+        doc.setFillColor(79, 70, 229);
+        doc.roundedRect(
+          margin + 2,
+          y + 1.5,
+          Math.max(2.5, ratio * (contentW - 2)),
+          2.2,
+          0.8,
+          0.8,
+          'F'
+        );
+      }
+      y += 7.2;
+    }
+  }
+  y += 3;
+
+  // Transactions Section (striped table)
+  ensureSpace(18);
   doc.setTextColor(15, 23, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
@@ -620,7 +794,7 @@ export async function buildWeeklyReportPDF(
     margin,
     y
   );
-  y += 5.5;
+  y += 5;
 
   if (report.transactions.length === 0) {
     doc.setTextColor(100, 116, 139);
@@ -629,17 +803,22 @@ export async function buildWeeklyReportPDF(
     doc.text('Sin ingresos ni gastos registrados en este periodo.', margin, y);
     y += 6;
   } else {
-    for (const tx of report.transactions.slice(0, 40)) {
-      ensureSpace(8);
+    for (let i = 0; i < Math.min(report.transactions.length, 40); i++) {
+      const tx = report.transactions[i];
+      ensureSpace(7.5);
+      if (i % 2 === 0) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(margin, y - 3.6, contentW, 5.6, 'F');
+      }
       const txCurr = getTransactionCurrency(tx, accountsForLookup, currency);
       const sign = tx.type === 'income' ? '+' : '-';
       const label = pdfSafe(
-        `${formatDateShort(tx.date)} - ${tx.description} (${tx.category})`
+        `${formatDateShort(tx.date)}  |  ${tx.description} (${tx.category})`
       );
       const truncated = label.length > 68 ? `${label.slice(0, 65)}...` : label;
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.5);
+      doc.setFontSize(8.2);
       doc.setTextColor(30, 41, 59);
       doc.text(truncated, margin + 2, y);
 
@@ -651,11 +830,11 @@ export async function buildWeeklyReportPDF(
       );
       doc.text(
         pdfSafe(`${sign}${formatCurrency(tx.amount, txCurr)}`),
-        pageW - margin,
+        pageW - margin - 2,
         y,
         { align: 'right' }
       );
-      y += 5.2;
+      y += 5.6;
     }
     if (report.transactions.length > 40) {
       ensureSpace(6);
