@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -53,7 +53,6 @@ export const NewTransactionModal: React.FC<{
   initialType?: TransactionType;
   editingTransaction?: Transaction;
   prefillTransaction?: Transaction;
-  autoScanReceipt?: boolean;
   onOpenCustomCategories?: () => void;
   onClose: () => void;
   onSave: (tx: Transaction, previousTx?: Transaction) => void;
@@ -68,7 +67,6 @@ export const NewTransactionModal: React.FC<{
   initialType = 'expense',
   editingTransaction,
   prefillTransaction,
-  autoScanReceipt = false,
   onOpenCustomCategories,
   onClose,
   onSave,
@@ -119,16 +117,6 @@ export const NewTransactionModal: React.FC<{
 
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
   const receiptScanInputRef = useRef<HTMLInputElement | null>(null);
-  const autoScanTriggeredRef = useRef(false);
-
-  useEffect(() => {
-    if (!autoScanReceipt || isEdit || autoScanTriggeredRef.current) return;
-    autoScanTriggeredRef.current = true;
-    const timer = window.setTimeout(() => {
-      receiptScanInputRef.current?.click();
-    }, 50);
-    return () => window.clearTimeout(timer);
-  }, [autoScanReceipt, isEdit]);
 
   const selectedAcc = accounts.find((a) => a.id === accountId);
   const txCurrency = selectedAcc

@@ -117,7 +117,7 @@ export default async function handler(
     if (!apiKey) {
       sendJson(res, 503, {
         error:
-          'El escaneo con IA requiere configurar GEMINI_API_KEY en el servidor (Vercel Environment Variables o Settings > Secrets).',
+          'Foto adjunta. La lectura automática no está habilitada en este servidor; completa los datos manualmente.',
       });
       return;
     }
@@ -284,7 +284,7 @@ export default async function handler(
     sendJson(res, status, {
       error:
         status === 403
-          ? 'Clave de Gemini inválida o sin permisos. Verifica GEMINI_API_KEY.'
+          ? 'La lectura automática no está disponible por permisos del servicio. Completa los datos manualmente.'
           : status === 429
           ? 'Límite temporal de escaneos alcanzado. Intenta de nuevo en unos segundos.'
           : 'No se pudo leer el recibo automáticamente. Puedes completar los datos manualmente.',

@@ -47,7 +47,7 @@ app.post('/api/receipts/scan', async (req: Request, res: Response) => {
     if (!apiKey) {
       res.status(503).json({
         error:
-          'El escaneo con IA requiere GEMINI_API_KEY configurada en Settings > Secrets.',
+          'Foto adjunta. La lectura automática no está habilitada en este servidor; completa los datos manualmente.',
       });
       return;
     }
@@ -196,7 +196,7 @@ app.post('/api/receipts/scan', async (req: Request, res: Response) => {
     res.status(status).json({
       error:
         status === 403
-          ? 'Clave de Gemini inválida o sin permisos. Verifica Settings > Secrets.'
+          ? 'La lectura automática no está disponible por permisos del servicio. Completa los datos manualmente.'
           : status === 429
           ? 'Límite temporal de escaneos alcanzado. Intenta de nuevo en unos segundos.'
           : 'No se pudo leer el recibo automáticamente. Puedes completar los datos manualmente.',

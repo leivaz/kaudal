@@ -6,7 +6,6 @@ import {
   ArrowUpRight,
   BarChart3,
   CalendarClock,
-  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -78,7 +77,6 @@ interface DashboardViewProps {
   onOpenPaymentModal: (loan: Loan, installment: LoanInstallment) => void;
   onOpenNewLoan: (direction?: LoanDirection) => void;
   onOpenNewTransaction: (defaultType?: 'income' | 'expense') => void;
-  onOpenScanReceipt?: () => void;
   onEditTransaction?: (tx: Transaction) => void;
   onOpenTransfer: () => void;
   onOpenWeeklyReport?: () => void;
@@ -139,7 +137,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenPaymentModal,
   onOpenNewLoan,
   onOpenNewTransaction,
-  onOpenScanReceipt,
   onEditTransaction,
   onOpenTransfer,
   onOpenWeeklyReport,
@@ -687,21 +684,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-6 gap-2 sm:gap-3 lg:col-span-6">
+        <div className="grid grid-cols-2 gap-3 lg:col-span-6">
           <button
             type="button"
             onClick={() => onOpenNewTransaction('expense')}
-            className="col-span-2 flex min-h-[78px] flex-col items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-2.5 text-center shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-rose-300 sm:min-h-[108px] sm:items-start sm:justify-between sm:p-4 sm:text-left dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-rose-700"
+            className="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-rose-300 sm:min-h-[112px] sm:p-4 dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-rose-700"
           >
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-600 sm:h-10 sm:w-10 dark:bg-rose-950/50 dark:text-rose-400">
               <ArrowDownRight className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
-            <div className="mt-1.5 sm:mt-2.5">
+            <div className="mt-2">
               <div className="font-display text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
-                <span className="sm:hidden">Gasto</span>
-                <span className="hidden sm:inline">Nuevo Gasto</span>
+                Nuevo Gasto
               </div>
-              <div className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 Registrar salida
               </div>
             </div>
@@ -710,17 +706,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenNewTransaction('income')}
-            className="col-span-2 flex min-h-[78px] flex-col items-center justify-center rounded-2xl border border-slate-200/80 bg-white p-2.5 text-center shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-emerald-300 sm:min-h-[108px] sm:items-start sm:justify-between sm:p-4 sm:text-left dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-emerald-700"
+            className="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-emerald-300 sm:min-h-[112px] sm:p-4 dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-emerald-700"
           >
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 sm:h-10 sm:w-10 dark:bg-emerald-950/50 dark:text-emerald-400">
               <ArrowUpRight className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
-            <div className="mt-1.5 sm:mt-2.5">
+            <div className="mt-2">
               <div className="font-display text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
-                <span className="sm:hidden">Ingreso</span>
-                <span className="hidden sm:inline">Nuevo Ingreso</span>
+                Nuevo Ingreso
               </div>
-              <div className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 Sumar entrada
               </div>
             </div>
@@ -728,39 +723,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           <button
             type="button"
-            onClick={() =>
-              onOpenScanReceipt
-                ? onOpenScanReceipt()
-                : onOpenNewTransaction('expense')
-            }
-            className="col-span-2 flex min-h-[78px] flex-col items-center justify-center rounded-2xl border border-indigo-200/80 bg-indigo-50/50 p-2.5 text-center shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-indigo-400 sm:min-h-[108px] sm:items-start sm:justify-between sm:p-4 sm:text-left dark:border-indigo-900/50 dark:bg-indigo-950/25 dark:hover:border-indigo-600"
-          >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white sm:h-10 sm:w-10">
-              <Camera className="h-4 w-4 sm:h-5 sm:w-5" />
-            </span>
-            <div className="mt-1.5 sm:mt-2.5">
-              <div className="font-display text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
-                Escanear
-              </div>
-              <div className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">
-                Foto de recibo
-              </div>
-            </div>
-          </button>
-
-          <button
-            type="button"
             onClick={onOpenTransfer}
-            className="col-span-3 flex min-h-[72px] items-center justify-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-indigo-300 sm:min-h-[96px] sm:flex-col sm:items-start sm:justify-between sm:p-4 dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-indigo-700"
+            className="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-indigo-300 sm:min-h-[112px] sm:p-4 dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-indigo-700"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 sm:h-10 sm:w-10 dark:bg-indigo-950/60 dark:text-indigo-400">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 sm:h-10 sm:w-10 dark:bg-indigo-950/60 dark:text-indigo-400">
               <ArrowLeftRight className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
-            <div>
+            <div className="mt-2">
               <div className="font-display text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
                 Transferir
               </div>
-              <div className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 Entre cuentas
               </div>
             </div>
@@ -769,16 +742,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <button
             type="button"
             onClick={() => onOpenNewLoan('received')}
-            className="col-span-3 flex min-h-[72px] items-center justify-center gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-amber-300 sm:min-h-[96px] sm:flex-col sm:items-start sm:justify-between sm:p-4 dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-amber-700"
+            className="flex min-h-[96px] flex-col items-start justify-between rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-amber-300 sm:min-h-[112px] sm:p-4 dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-amber-700"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 sm:h-10 sm:w-10 dark:bg-amber-950/50 dark:text-amber-400">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600 sm:h-10 sm:w-10 dark:bg-amber-950/50 dark:text-amber-400">
               <Landmark className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
-            <div>
+            <div className="mt-2">
               <div className="font-display text-xs font-bold text-slate-900 sm:text-sm dark:text-white">
                 Préstamo
               </div>
-              <div className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 Nuevo registro
               </div>
             </div>

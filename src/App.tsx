@@ -11,7 +11,6 @@ import {
 import {
   ArrowRightLeft,
   BarChart3,
-  Camera,
   CreditCard,
   Landmark,
   Minus,
@@ -383,7 +382,6 @@ export default function App() {
     type?: TransactionType;
     tx?: Transaction;
     prefill?: Transaction;
-    autoScanReceipt?: boolean;
   } | null>(null);
   const [showDataModal, setShowDataModal] = useState(false);
   const [installBannerDismissed, setInstallBannerDismissed] = useState<boolean>(
@@ -2666,13 +2664,6 @@ export default function App() {
                       type: defaultType ?? 'expense',
                     })
                   }
-                  onOpenScanReceipt={() =>
-                    setTxModalTarget({
-                      mode: 'new',
-                      type: 'expense',
-                      autoScanReceipt: true,
-                    })
-                  }
                   onEditTransaction={(tx) =>
                     setTxModalTarget({ mode: 'edit', tx })
                   }
@@ -2896,31 +2887,6 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setShowQuickAddSheet(false);
-                  setTxModalTarget({
-                    mode: 'new',
-                    type: 'expense',
-                    autoScanReceipt: true,
-                  });
-                }}
-                className="col-span-2 flex min-h-[56px] items-center gap-3 rounded-2xl border border-indigo-200/80 bg-indigo-50/60 px-4 py-3 text-left transition-colors hover:border-indigo-400 hover:bg-indigo-100/60 dark:border-indigo-900/50 dark:bg-indigo-950/30 dark:hover:border-indigo-500"
-              >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-sm">
-                  <Camera className="h-4 w-4" />
-                </span>
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Escanear Recibo / Comprobante
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Extrae comercio, fecha y monto desde la foto
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setShowQuickAddSheet(false);
                   setLoanModalTarget({ mode: 'new', direction: 'received' });
                 }}
                 className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 text-left transition-colors hover:border-amber-400 hover:bg-amber-50/40 dark:border-slate-800 dark:bg-[#151F34] dark:hover:border-amber-500"
@@ -3074,7 +3040,6 @@ export default function App() {
           initialType={txModalTarget.type ?? 'expense'}
           editingTransaction={txModalTarget.tx}
           prefillTransaction={txModalTarget.prefill}
-          autoScanReceipt={txModalTarget.autoScanReceipt}
           onOpenCustomCategories={() => setShowCategoriesModal(true)}
           onClose={() => setTxModalTarget(null)}
           onSave={handleSaveTransaction}
