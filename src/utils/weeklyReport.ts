@@ -12,9 +12,12 @@ import {
   computeLiquidBalance,
   convertCurrency,
   formatCurrency,
+  formatDateShort,
   getAccountBalanceInBase,
+  getAccountCurrency,
   getLoanCurrency,
   getTodayISO,
+  getTransactionCurrency,
   getTxAmountInBase,
   roundMoney,
   toISODate,
@@ -438,4 +441,333 @@ export async function sendWeeklyBrowserNotification(
   } catch {
     return false;
   }
+}
+
+function pdfSafe(value: string): string {
+  return String(value ?? '')
+    .replace(/[–—]/g, '-')
+    .replace(/[•·]/g, '-')
+    .replace(/[^\x20-\x7E\xA0-\xFF]/g, '');
+}
+
+export async function buildWeeklyReportPDF(
+  report: WeeklyReportData,
+  currency: CurrencyCode,
+  accountsForLookup: FinancialAccount[] = report.accounts
+): Promise<{ blob: Blob; filename: string }> {
+  const { jsPDF } = await import('jspdf');
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentW = pageW - margin * 2;
+  let y = 14;
+
+  const ensureSpace = (neededMm: number) => {
+    if (y + neededMm > pageH - 18) {
+      doc.addPage();
+      y = 16;
+    }
+  };
+
+  // Top Header Banner
+  doc.setFillColor(11, 16, 33);
+  doc.roundedRect(margin, y, contentW, 28, 3, 3, 'F');
+  doc.setTextColor(165, 180, 252);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.text('KAUDAL - REPORTE SEMANAL', margin + 5, y + 7);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(14);
+  doc.text('Resumen de Cuentas y Movimientos', margin + 5, y + 14.5);
+
+  doc.setTextColor(203, 213, 225);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.text(
+    pdfSafe(
+      `Periodo: ${report.periodLabel}  |  ${report.txCount} movimientos  |  Moneda base: ${currency}`
+    ),
+    margin + 5,
+    y + 21.5
+  );
+  y += 34;
+
+  // KPI Summary Grid (2x2)
+  const kpis = [
+    {
+      label: 'Saldo en cuentas',
+      value: formatCurrency(report.liquidCash, currency),
+    },
+    {
+      label: 'Patrimonio neto',
+      value: formatCurrency(report.netWorth, currency),
+    },
+    {
+      label: 'Ingresos de la semana',
+      value: `+${formatCurrency(report.incomeTotal, currency)}`,
+    },
+    {
+      label: 'Gastos de la semana',
+      value: `-${formatCurrency(report.expenseTotal, currency)}`,
+    },
+  ];
+  const cardW = (contentW - 4) / 2;
+  for (let i = 0; i < kpis.length; i++) {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const cx = margin + col * (cardW + 4);
+    const cy = y + row * 17;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(cx, cy, cardW, 14.5, 2, 2, 'FD');
+    doc.setTextColor(100, 116, 139);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text(pdfSafe(kpis[i].label), cx + 3.5, cy + 5.2);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text(pdfSafe(kpis[i].value), cx + 3.5, cy + 11.2);
+  }
+  y += 37;
+
+  // Net Flow + Loans Strip
+  doc.setTextColor(51, 65, 85);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(
+    pdfSafe(
+      `Flujo neto semanal: ${report.netFlow >= 0 ? '+' : ''}${formatCurrency(
+        report.netFlow,
+        currency
+      )}   |   Por cobrar: +${formatCurrency(
+        report.receivableTotal,
+        currency
+      )}   |   Por pagar: -${formatCurrency(report.payableTotal, currency)}`
+    ),
+    margin,
+    y
+  );
+  y += 8;
+
+  // Accounts Section
+  ensureSpace(16);
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.text('Saldos por cuenta', margin, y);
+  y += 5;
+
+  if (report.accounts.length === 0) {
+    doc.setTextColor(100, 116, 139);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text('Sin cuentas activas registradas.', margin, y);
+    y += 6;
+  } else {
+    for (const acc of report.accounts) {
+      ensureSpace(7);
+      const accCurr = getAccountCurrency(acc, currency);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(30, 41, 59);
+      doc.text(pdfSafe(`${acc.name} (${accCurr})`), margin + 2, y);
+      doc.setFont('helvetica', 'bold');
+      doc.text(pdfSafe(formatCurrency(acc.balance, accCurr)), pageW - margin, y, {
+        align: 'right',
+      });
+      y += 5.5;
+    }
+  }
+  y += 3;
+
+  // Top Expense Categories
+  if (report.topExpenseCategories.length > 0) {
+    ensureSpace(16);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text('Principales categorias de gasto', margin, y);
+    y += 5.5;
+
+    for (const cat of report.topExpenseCategories) {
+      ensureSpace(7);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(51, 65, 85);
+      doc.text(pdfSafe(`${cat.category} (${cat.pct}%)`), margin + 2, y);
+      doc.setFont('helvetica', 'bold');
+      doc.text(
+        pdfSafe(formatCurrency(cat.amount, currency)),
+        pageW - margin,
+        y,
+        { align: 'right' }
+      );
+      y += 5.2;
+    }
+    y += 3;
+  }
+
+  // Transactions Section
+  ensureSpace(16);
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.text(
+    pdfSafe(`Movimientos de la semana (${report.transactions.length})`),
+    margin,
+    y
+  );
+  y += 5.5;
+
+  if (report.transactions.length === 0) {
+    doc.setTextColor(100, 116, 139);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text('Sin ingresos ni gastos registrados en este periodo.', margin, y);
+    y += 6;
+  } else {
+    for (const tx of report.transactions.slice(0, 40)) {
+      ensureSpace(8);
+      const txCurr = getTransactionCurrency(tx, accountsForLookup, currency);
+      const sign = tx.type === 'income' ? '+' : '-';
+      const label = pdfSafe(
+        `${formatDateShort(tx.date)} - ${tx.description} (${tx.category})`
+      );
+      const truncated = label.length > 68 ? `${label.slice(0, 65)}...` : label;
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(30, 41, 59);
+      doc.text(truncated, margin + 2, y);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(
+        tx.type === 'income' ? 5 : 225,
+        tx.type === 'income' ? 150 : 29,
+        tx.type === 'income' ? 105 : 72
+      );
+      doc.text(
+        pdfSafe(`${sign}${formatCurrency(tx.amount, txCurr)}`),
+        pageW - margin,
+        y,
+        { align: 'right' }
+      );
+      y += 5.2;
+    }
+    if (report.transactions.length > 40) {
+      ensureSpace(6);
+      doc.setTextColor(100, 116, 139);
+      doc.setFont('helvetica', 'italic');
+      doc.setFontSize(8);
+      doc.text(
+        pdfSafe(
+          `... y ${report.transactions.length - 40} movimientos adicionales (exporta CSV para ver todos).`
+        ),
+        margin + 2,
+        y
+      );
+      y += 6;
+    }
+  }
+
+  // Upcoming Commitments
+  if (report.upcomingLoans.length > 0 || report.upcomingSubscriptions.length > 0) {
+    y += 3;
+    ensureSpace(16);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.text('Compromisos proximos 7 dias', margin, y);
+    y += 5.5;
+
+    for (const item of report.upcomingLoans) {
+      ensureSpace(7);
+      const loanCurr = getLoanCurrency(item.loan, currency);
+      const prefix = item.loan.direction === 'granted' ? 'Cobro' : 'Pago';
+      const sign = item.loan.direction === 'granted' ? '+' : '-';
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        pdfSafe(
+          `${formatDateShort(item.installment.dueDate)} - ${prefix}: ${item.loan.title}`
+        ),
+        margin + 2,
+        y
+      );
+      doc.setFont('helvetica', 'bold');
+      doc.text(
+        pdfSafe(`${sign}${formatCurrency(item.amountLeft, loanCurr)}`),
+        pageW - margin,
+        y,
+        { align: 'right' }
+      );
+      y += 5.2;
+    }
+
+    for (const sub of report.upcomingSubscriptions) {
+      ensureSpace(7);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text(
+        pdfSafe(
+          `${formatDateShort(sub.nextBillingDate)} - Suscripcion: ${sub.name}`
+        ),
+        margin + 2,
+        y
+      );
+      doc.setFont('helvetica', 'bold');
+      doc.text(
+        pdfSafe(`-${formatCurrency(sub.amount, currency)}`),
+        pageW - margin,
+        y,
+        { align: 'right' }
+      );
+      y += 5.2;
+    }
+  }
+
+  // Page footer
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setTextColor(148, 163, 184);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.text(
+      pdfSafe(`Kaudal - Creada por Nexowear.net  |  Pagina ${p} de ${totalPages}`),
+      pageW / 2,
+      pageH - 8,
+      { align: 'center' }
+    );
+  }
+
+  const filename = `kaudal-reporte-semanal-${report.fromDate}-a-${report.toDate}.pdf`;
+  const blob = doc.output('blob');
+  return { blob, filename };
+}
+
+export async function exportWeeklyReportPDF(
+  report: WeeklyReportData,
+  currency: CurrencyCode,
+  accountsForLookup: FinancialAccount[] = report.accounts
+): Promise<string> {
+  const { blob, filename } = await buildWeeklyReportPDF(
+    report,
+    currency,
+    accountsForLookup
+  );
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return filename;
 }

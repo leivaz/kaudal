@@ -6,10 +6,10 @@ import {
   Check,
   Copy,
   Download,
+  ExternalLink,
   FileText,
   Mail,
   MessageCircle,
-  Printer,
   Share2,
   Wallet,
   X,
@@ -25,7 +25,9 @@ import {
 import { usePrivacy } from '../context/PrivacyContext';
 import {
   buildWeeklyReportData,
+  buildWeeklyReportPDF,
   exportWeeklyReportCSV,
+  exportWeeklyReportPDF,
   formatWeeklyReportText,
   WeeklyReportPeriodMode,
 } from '../utils/weeklyReport';
@@ -46,6 +48,9 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
   const [periodMode, setPeriodMode] =
     useState<WeeklyReportPeriodMode>('closed-week');
   const [copied, setCopied] = useState(false);
+  const [generatingPdf, setGeneratingPdf] = useState(false);
+  const [showEmailOptions, setShowEmailOptions] = useState(false);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   const report = useMemo(
     () => buildWeeklyReportData(state, todayISO, periodMode),
@@ -57,27 +62,37 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
     [report, state.currency]
   );
 
+  const targetEmail = (
+    state.weeklyReportSettings?.recipientEmail ||
+    recipientEmail ||
+    ''
+  ).trim();
+
+  const emailSubject = `Kaudal - Reporte Semanal (${report.periodLabel})`;
+  const emailBodyText = useMemo(
+    () =>
+      plainText.length > 1400
+        ? `${plainText.slice(0, 1400)}\n\n[Resumen recortado - adjunta o descarga el PDF completo desde Kaudal]`
+        : plainText,
+    [plainText]
+  );
+
   const mailtoHref = useMemo(() => {
-    const email = (
-      state.weeklyReportSettings?.recipientEmail ||
-      recipientEmail ||
-      ''
-    ).trim();
-    const subject = `Kaudal · Reporte Semanal (${report.periodLabel})`;
-    // Keep mailto URI safely within browser URL limits
-    const bodyText =
-      plainText.length > 1500
-        ? `${plainText.slice(0, 1500)}\n\n[Resumen truncado para correo — descarga el CSV o PDF desde Kaudal para ver todos los movimientos]`
-        : plainText;
-    return `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(
-      subject
-    )}&body=${encodeURIComponent(bodyText)}`;
-  }, [
-    plainText,
-    recipientEmail,
-    report.periodLabel,
-    state.weeklyReportSettings?.recipientEmail,
-  ]);
+    return `mailto:${encodeURIComponent(targetEmail)}?subject=${encodeURIComponent(
+      emailSubject
+    )}&body=${encodeURIComponent(emailBodyText)}`;
+  }, [emailBodyText, emailSubject, targetEmail]);
+
+  const gmailWebHref = useMemo(() => {
+    const params = new URLSearchParams({
+      view: 'cm',
+      fs: '1',
+      to: targetEmail,
+      su: emailSubject,
+      body: emailBodyText,
+    });
+    return `https://mail.google.com/mail/?${params.toString()}`;
+  }, [emailBodyText, emailSubject, targetEmail]);
 
   const whatsappHref = useMemo(() => {
     const text =
@@ -86,6 +101,13 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
         : plainText;
     return `https://wa.me/?text=${encodeURIComponent(text)}`;
   }, [plainText]);
+
+  const showTempNotice = (msg: string) => {
+    setActionNotice(msg);
+    window.setTimeout(() => {
+      setActionNotice((prev) => (prev === msg ? null : prev));
+    }, 4000);
+  };
 
   const handleCopy = async () => {
     try {
@@ -97,15 +119,53 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
     }
   };
 
-  const handleNativeShare = async () => {
-    if (typeof navigator === 'undefined' || !navigator.share) return;
+  const handleDownloadPdf = async () => {
+    if (generatingPdf) return;
+    setGeneratingPdf(true);
     try {
-      await navigator.share({
-        title: `Reporte Semanal Kaudal (${report.periodLabel})`,
-        text: plainText,
-      });
+      const filename = await exportWeeklyReportPDF(
+        report,
+        state.currency,
+        state.accounts
+      );
+      showTempNotice(`PDF descargado: ${filename}`);
+    } catch {
+      showTempNotice('No se pudo generar el PDF. Intenta de nuevo.');
+    } finally {
+      setGeneratingPdf(false);
+    }
+  };
+
+  const handleSharePdfOrText = async () => {
+    if (typeof navigator === 'undefined' || !navigator.share) return;
+    setGeneratingPdf(true);
+    try {
+      const { blob, filename } = await buildWeeklyReportPDF(
+        report,
+        state.currency,
+        state.accounts
+      );
+      const pdfFile = new File([blob], filename, { type: 'application/pdf' });
+      const canShareFiles =
+        typeof navigator.canShare === 'function' &&
+        navigator.canShare({ files: [pdfFile] });
+
+      if (canShareFiles) {
+        await navigator.share({
+          title: emailSubject,
+          text: `Reporte semanal de Kaudal (${report.periodLabel})`,
+          files: [pdfFile],
+        });
+      } else {
+        await navigator.share({
+          title: emailSubject,
+          text: plainText,
+        });
+      }
     } catch {
       // user cancelled share
+    } finally {
+      setGeneratingPdf(false);
     }
   };
 
@@ -445,14 +505,74 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
 
         {/* Footer Actions: Enviar / Compartir / Exportar */}
         <div className="no-print border-t border-slate-200/80 bg-slate-50/90 px-6 py-4 dark:border-slate-800 dark:bg-[#0B1120]">
+          {actionNotice && (
+            <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300">
+              <Check className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{actionNotice}</span>
+            </div>
+          )}
+
+          {showEmailOptions && (
+            <div className="mb-3 rounded-2xl border border-indigo-200/80 bg-white p-3.5 shadow-sm dark:border-indigo-900/50 dark:bg-[#151F34]">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-slate-900 dark:text-white">
+                  Enviar reporte{targetEmail ? ` a ${targetEmail}` : ''}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowEmailOptions(false)}
+                  className="text-xs font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  Cerrar
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {canShare && (
+                  <button
+                    type="button"
+                    disabled={generatingPdf}
+                    onClick={handleSharePdfOrText}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60 dark:bg-indigo-500"
+                  >
+                    <Share2 className="h-3.5 w-3.5" />
+                    <span>Enviar PDF por app</span>
+                  </button>
+                )}
+                <a
+                  href={gmailWebHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => {
+                    void handleDownloadPdf();
+                  }}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/60 dark:bg-indigo-950/50 dark:text-indigo-300"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Descargar PDF y abrir Gmail</span>
+                </a>
+                <a
+                  href={mailtoHref}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-xs font-semibold text-slate-700 hover:border-indigo-400 dark:border-slate-700 dark:bg-[#0E1525] dark:text-slate-200"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  <span>App de correo</span>
+                </a>
+              </div>
+              <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+                Si usas Gmail web en PC, el PDF se descargará automático para que solo lo arrastres al correo.
+              </p>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2">
-            <a
-              href={mailtoHref}
+            <button
+              type="button"
+              onClick={() => setShowEmailOptions((prev) => !prev)}
               className="inline-flex h-11 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-semibold text-white shadow-sm shadow-indigo-600/20 transition-colors hover:bg-indigo-700 whitespace-nowrap dark:bg-indigo-500 dark:hover:bg-indigo-600"
             >
               <Mail className="h-4 w-4" />
               <span>Enviar por correo</span>
-            </a>
+            </button>
 
             <a
               href={whatsappHref}
@@ -467,11 +587,12 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
             {canShare && (
               <button
                 type="button"
-                onClick={handleNativeShare}
-                className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-400 whitespace-nowrap dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200"
+                disabled={generatingPdf}
+                onClick={handleSharePdfOrText}
+                className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-400 disabled:opacity-60 whitespace-nowrap dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200"
               >
                 <Share2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <span>Compartir</span>
+                <span>Compartir PDF</span>
               </button>
             )}
 
@@ -504,11 +625,12 @@ export const WeeklyReportModal: React.FC<WeeklyReportModalProps> = ({
 
             <button
               type="button"
-              onClick={() => window.print()}
-              className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-400 whitespace-nowrap dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200"
+              disabled={generatingPdf}
+              onClick={handleDownloadPdf}
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 transition-colors hover:border-indigo-400 disabled:opacity-60 whitespace-nowrap dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200"
             >
-              <Printer className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-              <span>PDF</span>
+              <Download className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+              <span>{generatingPdf ? 'Generando...' : 'PDF'}</span>
             </button>
           </div>
         </div>
