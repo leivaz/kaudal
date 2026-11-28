@@ -105,6 +105,10 @@ export const LoansView: React.FC<LoansViewProps> = ({
   const [expandedHistoryIds, setExpandedHistoryIds] = useState<Record<string, boolean>>(
     {}
   );
+  const [showSettledInTab, setShowSettledInTab] = useState(false);
+  const [settledDirectionFilter, setSettledDirectionFilter] = useState<
+    'all' | 'granted' | 'received'
+  >('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [hideAlertBanner, setHideAlertBanner] = useState(false);
   const [showPortfolioCharts, setShowPortfolioCharts] = useState<boolean>(() =>
@@ -290,47 +294,126 @@ export const LoansView: React.FC<LoansViewProps> = ({
     };
   }, [enrichedLoans]);
 
+  const matchesSearchQuery = (loan: Loan, qRaw: string) => {
+    const q = qRaw.trim().toLowerCase();
+    if (!q) return true;
+    const tagMatch = (loan.tags ?? []).some((t) => t.toLowerCase().includes(q));
+    return (
+      loan.title.toLowerCase().includes(q) ||
+      loan.counterparty.toLowerCase().includes(q) ||
+      (loan.notes ?? '').toLowerCase().includes(q) ||
+      tagMatch
+    );
+  };
+
+  const tabCounts = useMemo(() => {
+    let allActive = 0;
+    let grantedActive = 0;
+    let receivedActive = 0;
+    let dueSoon = 0;
+    let onTrack = 0;
+    let overdue = 0;
+    let settled = 0;
+
+    for (const { loan, metrics, daysUntil } of enrichedLoans) {
+      if (metrics.isSettled) {
+        settled += 1;
+        continue;
+      }
+      allActive += 1;
+      if (loan.direction === 'granted') grantedActive += 1;
+      else receivedActive += 1;
+
+      if (metrics.overdueInstallments.length > 0) {
+        overdue += 1;
+      } else {
+        onTrack += 1;
+        if (daysUntil >= 0 && daysUntil <= 7) dueSoon += 1;
+      }
+    }
+
+    return {
+      all: allActive,
+      granted: grantedActive,
+      received: receivedActive,
+      due_soon: dueSoon,
+      on_track: onTrack,
+      overdue,
+      settled,
+    };
+  }, [enrichedLoans]);
+
   const filteredLoans = useMemo(() => {
-    return enrichedLoans.filter(({ loan, metrics, daysUntil }) => {
+    const list = enrichedLoans.filter(({ loan, metrics, daysUntil }) => {
+      if (filter === 'settled') {
+        if (!metrics.isSettled) return false;
+        if (
+          settledDirectionFilter !== 'all' &&
+          loan.direction !== settledDirectionFilter
+        ) {
+          return false;
+        }
+        return matchesSearchQuery(loan, search);
+      }
+
+      // Active-only tabs: hide settled loans from Todos, Por Cobrar, Por Pagar, etc.
+      if (metrics.isSettled) return false;
+
       if (filter === 'received' && loan.direction !== 'received') return false;
       if (filter === 'granted' && loan.direction !== 'granted') return false;
       if (filter === 'overdue' && metrics.overdueInstallments.length === 0)
         return false;
       if (
         filter === 'due_soon' &&
-        (metrics.isSettled ||
-          metrics.overdueInstallments.length > 0 ||
+        (metrics.overdueInstallments.length > 0 ||
           daysUntil < 0 ||
           daysUntil > 7)
       ) {
         return false;
       }
-      if (
-        filter === 'on_track' &&
-        (metrics.isSettled || metrics.overdueInstallments.length > 0)
-      ) {
+      if (filter === 'on_track' && metrics.overdueInstallments.length > 0) {
         return false;
       }
-      if (filter === 'settled' && !metrics.isSettled) return false;
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        const tagMatch = (loan.tags ?? []).some((t) =>
-          t.toLowerCase().includes(q)
-        );
-        return (
-          loan.title.toLowerCase().includes(q) ||
-          loan.counterparty.toLowerCase().includes(q) ||
-          (loan.notes ?? '').toLowerCase().includes(q) ||
-          tagMatch
-        );
-      }
-      return true;
+      return matchesSearchQuery(loan, search);
     });
+
+    if (filter === 'settled') {
+      return [...list].sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+    }
+
+    return [...list].sort((a, b) => {
+      const aOverdue = a.metrics.overdueInstallments.length > 0 ? 0 : 1;
+      const bOverdue = b.metrics.overdueInstallments.length > 0 ? 0 : 1;
+      if (aOverdue !== bOverdue) return aOverdue - bOverdue;
+      return a.dueDate.localeCompare(b.dueDate);
+    });
+  }, [enrichedLoans, filter, search, settledDirectionFilter]);
+
+  const settledLoansInScope = useMemo(() => {
+    if (filter !== 'all' && filter !== 'granted' && filter !== 'received') {
+      return [];
+    }
+    return enrichedLoans
+      .filter(({ loan, metrics }) => {
+        if (!metrics.isSettled) return false;
+        if (filter === 'granted' && loan.direction !== 'granted') return false;
+        if (filter === 'received' && loan.direction !== 'received') return false;
+        return matchesSearchQuery(loan, search);
+      })
+      .sort((a, b) => b.dueDate.localeCompare(a.dueDate));
   }, [enrichedLoans, filter, search]);
 
+  const visibleSettledInTab =
+    showSettledInTab || search.trim().length > 0 ? settledLoansInScope : [];
+
+  const allDisplayedLoans = useMemo(
+    () => [...filteredLoans, ...visibleSettledInTab],
+    [filteredLoans, visibleSettledInTab]
+  );
+
   const activeEntry =
-    filteredLoans.find((e) => e.loan.id === selectedId) ??
-    filteredLoans[0] ??
+    allDisplayedLoans.find((e) => e.loan.id === selectedId) ??
+    allDisplayedLoans[0] ??
     null;
 
   const overdueLoansCount = useMemo(
@@ -535,6 +618,372 @@ export const LoansView: React.FC<LoansViewProps> = ({
       )}
     </div>
   );
+
+  const renderLoanCard = (item: (typeof enrichedLoans)[number]) => {
+    const {
+      loan,
+      loanCurrency,
+      metrics,
+      totalInterest,
+      totalAmount,
+      remainingTotal,
+      remainingBase,
+      totalPaid,
+      dueDate,
+      daysUntil,
+      paidPct,
+      history,
+    } = item;
+    const isSelected = activeEntry?.loan.id === loan.id;
+    const isGranted = loan.direction === 'granted';
+    const isOverdue = !metrics.isSettled && daysUntil < 0;
+    const isExpanded = Boolean(expandedHistoryIds[loan.id]);
+    const isForeign = loanCurrency !== state.currency;
+    const whatsappUrl =
+      isGranted && !metrics.isSettled
+        ? buildWhatsAppReminderUrl({
+            loan,
+            remainingAmount: remainingTotal,
+            dueDate,
+            currency: loanCurrency,
+            isOverdue,
+          })
+        : null;
+
+    return (
+      <article
+        key={loan.id}
+        onClick={() => setSelectedId(loan.id)}
+        className={`cursor-pointer rounded-3xl border p-5 transition-all ${
+          isSelected
+            ? 'border-indigo-600 bg-white shadow-md shadow-indigo-950/5 dark:border-indigo-500 dark:bg-[#0E1525]'
+            : 'border-slate-200/80 bg-white hover:border-indigo-300 dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-slate-700'
+        }`}
+      >
+        {/* Top Header Row: Icon + Name + Huge Pending Amount */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <span
+              className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
+                isGranted
+                  ? 'bg-emerald-500 text-white shadow-sm'
+                  : 'bg-amber-500 text-white shadow-sm'
+              }`}
+            >
+              {isGranted ? (
+                <ArrowUpRight className="h-6 w-6" />
+              ) : (
+                <ArrowDownLeft className="h-6 w-6" />
+              )}
+            </span>
+            <div className="min-w-0">
+              <h3 className="truncate font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
+                {loan.title}
+              </h3>
+              <div className="mt-0.5 text-sm font-medium text-slate-500 dark:text-slate-400">
+                {isGranted ? 'Por cobrar' : 'Por pagar'} · {loanCurrency}
+                {loan.installments.length > 1
+                  ? ` · ${
+                      loan.installments.filter((i) => i.status === 'paid').length
+                    }/${loan.installments.length} cuotas`
+                  : ''}
+                {loan.notes ? ` · ${loan.notes}` : ''}
+              </div>
+              {loan.tags && loan.tags.length > 0 && (
+                <div className="mt-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                  {loan.tags.map((t) => `#${t}`).join(' · ')}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="shrink-0 text-right font-mono tabular-nums">
+            <div
+              className={`text-xl font-bold sm:text-2xl ${
+                metrics.isSettled
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : isGranted
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-900 dark:text-white'
+              }`}
+            >
+              {maskMoney(remainingTotal, loanCurrency)}
+            </div>
+            {isForeign && remainingTotal > 0 && (
+              <div className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                ≈ {maskMoney(remainingBase, state.currency)}
+              </div>
+            )}
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
+              {metrics.isSettled
+                ? 'Cancelado'
+                : totalPaid > 0
+                ? `Abono (${Math.round(paidPct)}%)`
+                : 'Pendiente'}
+            </div>
+          </div>
+        </div>
+
+        {/* Summary Metrics Grid */}
+        <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-slate-50 px-3.5 py-3 dark:bg-[#151F34]">
+          <div>
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Capital
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+              {maskMoney(loan.principalAmount, loanCurrency)}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Interés
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-amber-600 dark:text-amber-400">
+              {maskMoney(totalInterest, loanCurrency)}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Abonado
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+              {maskMoney(totalPaid, loanCurrency)}
+            </div>
+          </div>
+        </div>
+
+        {/* Thick Progress Bar */}
+        <div className="mt-3.5">
+          <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+            <div
+              className={`h-full rounded-full transition-all ${
+                metrics.isSettled || isGranted
+                  ? 'bg-emerald-500'
+                  : 'bg-indigo-600 dark:bg-indigo-400'
+              }`}
+              style={{ width: `${Math.round(paidPct)}%` }}
+            />
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+            <span className="font-mono font-semibold tabular-nums text-slate-500 dark:text-slate-400">
+              Total {maskMoney(totalAmount, loanCurrency)}
+            </span>
+            {metrics.isSettled ? (
+              <span className="inline-flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>Deuda cancelada</span>
+              </span>
+            ) : isOverdue ? (
+              <span className="font-bold text-rose-600 dark:text-rose-400">
+                Vencido hace {Math.abs(daysUntil)}d · {formatDateShort(dueDate)}
+              </span>
+            ) : (
+              <span className="font-mono font-semibold tabular-nums text-slate-600 dark:text-slate-300">
+                {isGranted ? 'Cobrar' : 'Pagar'}: {formatDateShort(dueDate)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Direct Large Action Buttons Right Inside Card */}
+        <div
+          className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 dark:border-slate-800"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {!metrics.isSettled && metrics.nextDue && (
+            <button
+              type="button"
+              onClick={() => onOpenPaymentModal(loan, metrics.nextDue!)}
+              className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold text-white shadow-sm transition-colors whitespace-nowrap ${
+                isGranted
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600'
+              }`}
+            >
+              <CheckCircle2 className="h-4 w-4" />
+              <span>{isGranted ? 'Abonar / Cobrar' : 'Abonar / Pagar'}</span>
+            </button>
+          )}
+
+          {whatsappUrl && (
+            <>
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-[#25D366] px-3.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#1ebe5d] whitespace-nowrap"
+                title="Enviar recordatorio por WhatsApp"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>WhatsApp</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => void handleCopyWhatsAppMessage(item)}
+                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:border-emerald-400 dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200"
+                title="Copiar mensaje de recordatorio"
+              >
+                {copiedLoanId === loan.id ? (
+                  <Check className="h-4 w-4 text-emerald-500" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+                <span>{copiedLoanId === loan.id ? 'Copiado' : 'Copiar'}</span>
+              </button>
+            </>
+          )}
+
+          {!metrics.isSettled && metrics.nextDue && onOpenPostponeLoan && (
+            <button
+              type="button"
+              onClick={() =>
+                onOpenPostponeLoan(loan, metrics.nextDue ?? undefined)
+              }
+              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50/80 px-3.5 text-sm font-semibold text-amber-800 transition-colors hover:border-amber-400 hover:bg-amber-100 whitespace-nowrap dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300"
+              title="Posponer fecha de pago o cobro"
+            >
+              <CalendarClock className="h-4 w-4" />
+              <span>Posponer</span>
+            </button>
+          )}
+
+          {loan.receiptDataUrl && (
+            <button
+              type="button"
+              onClick={() =>
+                setViewingLoanReceipt({
+                  loan,
+                  receiptDataUrl: loan.receiptDataUrl!,
+                })
+              }
+              className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-3.5 text-sm font-semibold text-indigo-700 transition-colors hover:border-indigo-400 hover:bg-indigo-100 whitespace-nowrap dark:border-indigo-900/50 dark:bg-indigo-950/40 dark:text-indigo-300"
+              title="Ver foto de recibo adjunta"
+            >
+              <Camera className="h-4 w-4" />
+              <span>Ver recibo</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onEditLoan(loan)}
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:border-indigo-400 hover:text-indigo-700 whitespace-nowrap dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200"
+          >
+            <Pencil className="h-4 w-4" />
+            <span>Editar</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => toggleCardHistory(loan.id)}
+            className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:border-indigo-400 hover:text-indigo-700 whitespace-nowrap dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200 xl:hidden"
+          >
+            <History className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+            <span>Historial ({history.length})</span>
+            {isExpanded ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </button>
+
+          {confirmDeleteId === loan.id ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onDeleteLoan(loan.id);
+                  setConfirmDeleteId(null);
+                }}
+                className="h-11 rounded-2xl bg-rose-600 px-3.5 text-xs font-bold text-white hover:bg-rose-700"
+              >
+                Eliminar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(null)}
+                className="h-11 rounded-2xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+              >
+                No
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteId(loan.id)}
+              className="flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:bg-rose-950/30 dark:hover:text-rose-400"
+              aria-label="Eliminar registro"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Mobile Inline Expandable Payment History */}
+        {isExpanded && (
+          <div
+            className="mt-4 space-y-4 border-t border-slate-200 pt-4 xl:hidden dark:border-slate-800"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {loan.receiptDataUrl && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-[#151F34]">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setViewingLoanReceipt({
+                      loan,
+                      receiptDataUrl: loan.receiptDataUrl!,
+                    })
+                  }
+                  className="flex min-w-0 items-center gap-3 text-left"
+                >
+                  <img
+                    src={loan.receiptDataUrl}
+                    alt={`Recibo de ${loan.title}`}
+                    referrerPolicy="no-referrer"
+                    className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover dark:border-slate-700"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white">
+                      Comprobante del préstamo
+                    </div>
+                    <div className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                      Toca para ampliar foto
+                    </div>
+                  </div>
+                </button>
+                <a
+                  href={loan.receiptDataUrl}
+                  download={`recibo-prestamo-${loan.id}.jpg`}
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-indigo-400 dark:border-slate-700 dark:bg-[#0E1525] dark:text-slate-200"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Descargar</span>
+                </a>
+              </div>
+            )}
+
+            <div>
+              <div className="mb-3 flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 font-display text-sm font-bold text-slate-900 dark:text-white">
+                  <History className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                  Historial de abonos ({history.length})
+                </span>
+              </div>
+              {renderHistoryBlock(
+                item,
+                history,
+                metrics.isSettled,
+                isGranted,
+                loan.installments[loan.installments.length - 1]?.paidDate
+              )}
+            </div>
+          </div>
+        )}
+      </article>
+    );
+  };
 
   return (
     <div className="space-y-5">
@@ -753,424 +1202,185 @@ export const LoansView: React.FC<LoansViewProps> = ({
         <div className="flex items-center gap-1.5 overflow-x-auto rounded-2xl bg-slate-100 p-1.5 dark:bg-[#151F34]">
           {(
             [
-              ['all', 'Todos'],
-              ['granted', 'Por Cobrar'],
-              ['received', 'Por Pagar'],
-              ['due_soon', 'Por vencer (7d)'],
-              ['on_track', 'Al día'],
-              ['overdue', 'Vencidos'],
-              ['settled', 'Cancelados'],
-            ] as [LoanFilter, string][]
-          ).map(([key, label]) => (
+              ['all', 'Todos', tabCounts.all],
+              ['granted', 'Por Cobrar', tabCounts.granted],
+              ['received', 'Por Pagar', tabCounts.received],
+              ['due_soon', 'Por vencer (7d)', tabCounts.due_soon],
+              ['on_track', 'Al día', tabCounts.on_track],
+              ['overdue', 'Vencidos', tabCounts.overdue],
+              ['settled', 'Cancelados', tabCounts.settled],
+            ] as [LoanFilter, string, number][]
+          ).map(([key, label, count]) => (
             <button
               key={key}
               type="button"
-              onClick={() => setFilter(key)}
-              className={`h-10 shrink-0 rounded-xl px-4 text-xs font-bold transition-colors whitespace-nowrap sm:text-sm ${
+              onClick={() => {
+                setFilter(key);
+                setShowSettledInTab(false);
+              }}
+              className={`inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl px-4 text-xs font-bold transition-colors whitespace-nowrap sm:text-sm ${
                 filter === key
                   ? 'bg-indigo-600 text-white shadow-sm dark:bg-indigo-500'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
               }`}
             >
-              {label}
+              <span>{label}</span>
+              {count > 0 && (
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums ${
+                    filter === key
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-200/80 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
             </button>
           ))}
         </div>
+
+        {filter === 'settled' && tabCounts.settled > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800/80">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Historial completo de deudas liquidadas ({tabCounts.settled})
+            </span>
+            <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-[#151F34]">
+              {(
+                [
+                  ['all', 'Todos'],
+                  ['granted', 'Cobrados'],
+                  ['received', 'Pagados'],
+                ] as const
+              ).map(([dirKey, dirLabel]) => (
+                <button
+                  key={dirKey}
+                  type="button"
+                  onClick={() => setSettledDirectionFilter(dirKey)}
+                  className={`h-8 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                    settledDirectionFilter === dirKey
+                      ? 'bg-white text-indigo-600 shadow-xs dark:bg-[#0E1525] dark:text-indigo-300'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                  }`}
+                >
+                  {dirLabel}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Main Split: Mobile-First Actionable Large Cards + Desktop Right Inspector */}
-      {filteredLoans.length === 0 ? (
+      {allDisplayedLoans.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-slate-200 bg-white py-16 text-center dark:border-slate-800 dark:bg-[#0E1525]">
           <span className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
             <Landmark className="h-7 w-7" />
           </span>
           <p className="text-base font-bold text-slate-800 dark:text-slate-100">
-            No hay registros en esta vista.
+            {settledLoansInScope.length > 0
+              ? '¡Todo al día! No hay saldos pendientes aquí.'
+              : 'No hay registros en esta vista.'}
           </p>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Agrega un cobro o préstamo para llevar el historial de abonos.
+            {settledLoansInScope.length > 0
+              ? `Tienes ${settledLoansInScope.length} registro${settledLoansInScope.length > 1 ? 's' : ''} ya cancelado${settledLoansInScope.length > 1 ? 's' : ''} guardado${settledLoansInScope.length > 1 ? 's' : ''} en el historial.`
+              : 'Agrega un cobro o préstamo para llevar el historial de abonos.'}
           </p>
-          <button
-            type="button"
-            onClick={() => onOpenNewLoan('granted')}
-            className="mt-5 inline-flex h-12 items-center gap-2 rounded-2xl bg-indigo-600 px-6 text-sm font-bold text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700"
-          >
-            <Plus className="h-5 w-5" />
-            <span>Nuevo Registro</span>
-          </button>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {settledLoansInScope.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowSettledInTab(true)}
+                className="inline-flex h-11 items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 text-sm font-bold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/50 dark:bg-emerald-950/40 dark:text-emerald-300"
+              >
+                <History className="h-4 w-4" />
+                <span>Ver historial cancelado ({settledLoansInScope.length})</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                onOpenNewLoan(filter === 'received' ? 'received' : 'granted')
+              }
+              className="inline-flex h-11 items-center gap-2 rounded-2xl bg-indigo-600 px-5 text-sm font-bold text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Nuevo Registro</span>
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-12">
           {/* Card Column — Self-Contained Mobile-First Cards with Pay, Edit, WhatsApp & Expandable History */}
           <div className="space-y-4 xl:col-span-6">
-            {filteredLoans.map((item) => {
-              const {
-                loan,
-                loanCurrency,
-                metrics,
-                totalInterest,
-                totalAmount,
-                remainingTotal,
-                remainingBase,
-                totalPaid,
-                dueDate,
-                daysUntil,
-                paidPct,
-                history,
-              } = item;
-              const isSelected = activeEntry?.loan.id === loan.id;
-              const isGranted = loan.direction === 'granted';
-              const isOverdue = !metrics.isSettled && daysUntil < 0;
-              const isExpanded = Boolean(expandedHistoryIds[loan.id]);
-              const isForeign = loanCurrency !== state.currency;
-              const whatsappUrl =
-                isGranted && !metrics.isSettled
-                  ? buildWhatsAppReminderUrl({
-                      loan,
-                      remainingAmount: remainingTotal,
-                      dueDate,
-                      currency: loanCurrency,
-                      isOverdue,
-                    })
-                  : null;
+            {filteredLoans.map(renderLoanCard)}
 
-              return (
-                <article
-                  key={loan.id}
-                  onClick={() => setSelectedId(loan.id)}
-                  className={`cursor-pointer rounded-3xl border p-5 transition-all ${
-                    isSelected
-                      ? 'border-indigo-600 bg-white shadow-md shadow-indigo-950/5 dark:border-indigo-500 dark:bg-[#0E1525]'
-                      : 'border-slate-200/80 bg-white hover:border-indigo-300 dark:border-slate-800/80 dark:bg-[#0E1525] dark:hover:border-slate-700'
-                  }`}
-                >
-                  {/* Top Header Row: Icon + Name + Huge Pending Amount */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3.5">
-                      <span
-                        className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
-                          isGranted
-                            ? 'bg-emerald-500 text-white shadow-sm'
-                            : 'bg-amber-500 text-white shadow-sm'
-                        }`}
-                      >
-                        {isGranted ? (
-                          <ArrowUpRight className="h-6 w-6" />
-                        ) : (
-                          <ArrowDownLeft className="h-6 w-6" />
-                        )}
-                      </span>
-                      <div className="min-w-0">
-                        <h3 className="truncate font-display text-lg font-bold text-slate-900 sm:text-xl dark:text-white">
-                          {loan.title}
-                        </h3>
-                        <div className="mt-0.5 text-sm font-medium text-slate-500 dark:text-slate-400">
-                          {isGranted ? 'Por cobrar' : 'Por pagar'} · {loanCurrency}
-                          {loan.installments.length > 1
-                            ? ` · ${
-                                loan.installments.filter((i) => i.status === 'paid')
-                                  .length
-                              }/${loan.installments.length} cuotas`
-                            : ''}
-                          {loan.notes ? ` · ${loan.notes}` : ''}
-                        </div>
-                        {loan.tags && loan.tags.length > 0 && (
-                          <div className="mt-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                            {loan.tags.map((t) => `#${t}`).join(' · ')}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="shrink-0 text-right font-mono tabular-nums">
-                      <div
-                        className={`text-xl font-bold sm:text-2xl ${
-                          metrics.isSettled
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : isGranted
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-slate-900 dark:text-white'
-                        }`}
-                      >
-                        {maskMoney(remainingTotal, loanCurrency)}
-                      </div>
-                      {isForeign && remainingTotal > 0 && (
-                        <div className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                          ≈ {maskMoney(remainingBase, state.currency)}
-                        </div>
-                      )}
-                      <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                        {metrics.isSettled
-                          ? 'Cancelado'
-                          : totalPaid > 0
-                          ? `Abono (${Math.round(paidPct)}%)`
-                          : 'Pendiente'}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Summary Metrics Grid */}
-                  <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-slate-50 px-3.5 py-3 dark:bg-[#151F34]">
-                    <div>
-                      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                        Capital
-                      </div>
-                      <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-white">
-                        {maskMoney(loan.principalAmount, loanCurrency)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                        Interés
-                      </div>
-                      <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-amber-600 dark:text-amber-400">
-                        {maskMoney(totalInterest, loanCurrency)}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                        Abonado
-                      </div>
-                      <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-                        {maskMoney(totalPaid, loanCurrency)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Thick Progress Bar */}
-                  <div className="mt-3.5">
-                    <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                      <div
-                        className={`h-full rounded-full transition-all ${
-                          metrics.isSettled || isGranted
-                            ? 'bg-emerald-500'
-                            : 'bg-indigo-600 dark:bg-indigo-400'
-                        }`}
-                        style={{ width: `${Math.round(paidPct)}%` }}
-                      />
-                    </div>
-
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
-                      <span className="font-mono font-semibold tabular-nums text-slate-500 dark:text-slate-400">
-                        Total {maskMoney(totalAmount, loanCurrency)}
-                      </span>
-                      {metrics.isSettled ? (
-                        <span className="inline-flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
-                          <CheckCircle2 className="h-4 w-4" />
-                          <span>Deuda cancelada</span>
-                        </span>
-                      ) : isOverdue ? (
-                        <span className="font-bold text-rose-600 dark:text-rose-400">
-                          Vencido hace {Math.abs(daysUntil)}d · {formatDateShort(dueDate)}
-                        </span>
-                      ) : (
-                        <span className="font-mono font-semibold tabular-nums text-slate-600 dark:text-slate-300">
-                          {isGranted ? 'Cobrar' : 'Pagar'}: {formatDateShort(dueDate)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Direct Large Action Buttons Right Inside Card */}
-                  <div
-                    className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 dark:border-slate-800"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    {!metrics.isSettled && metrics.nextDue && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenPaymentModal(loan, metrics.nextDue!)
-                        }
-                        className={`inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold text-white shadow-sm transition-colors whitespace-nowrap ${
-                          isGranted
-                            ? 'bg-emerald-600 hover:bg-emerald-700'
-                            : 'bg-indigo-600 hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600'
-                        }`}
-                      >
+            {(filter === 'all' || filter === 'granted' || filter === 'received') &&
+              settledLoansInScope.length > 0 && (
+                <div className="space-y-3 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-[#0E1525]">
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400">
                         <CheckCircle2 className="h-4 w-4" />
-                        <span>{isGranted ? 'Abonar / Cobrar' : 'Abonar / Pagar'}</span>
-                      </button>
-                    )}
-
-                    {whatsappUrl && (
-                      <>
-                        <a
-                          href={whatsappUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl bg-[#25D366] px-3.5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#1ebe5d] whitespace-nowrap"
-                          title="Enviar recordatorio por WhatsApp"
-                        >
-                          <MessageCircle className="h-4 w-4" />
-                          <span>WhatsApp</span>
-                        </a>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyWhatsAppMessage(item)}
-                          className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:border-emerald-400 dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200"
-                          title="Copiar mensaje de recordatorio"
-                        >
-                          {copiedLoanId === loan.id ? (
-                            <Check className="h-4 w-4 text-emerald-500" />
-                          ) : (
-                            <Copy className="h-4 w-4" />
-                          )}
-                          <span>{copiedLoanId === loan.id ? 'Copiado' : 'Copiar'}</span>
-                        </button>
-                      </>
-                    )}
-
-                    {!metrics.isSettled && metrics.nextDue && onOpenPostponeLoan && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onOpenPostponeLoan(loan, metrics.nextDue ?? undefined)
-                        }
-                        className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-amber-200 bg-amber-50/80 px-3.5 text-sm font-semibold text-amber-800 transition-colors hover:border-amber-400 hover:bg-amber-100 whitespace-nowrap dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-300"
-                        title="Posponer fecha de pago o cobro"
-                      >
-                        <CalendarClock className="h-4 w-4" />
-                        <span>Posponer</span>
-                      </button>
-                    )}
-
-                    {loan.receiptDataUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setViewingLoanReceipt({
-                            loan,
-                            receiptDataUrl: loan.receiptDataUrl!,
-                          })
-                        }
-                        className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-indigo-200 bg-indigo-50/70 px-3.5 text-sm font-semibold text-indigo-700 transition-colors hover:border-indigo-400 hover:bg-indigo-100 whitespace-nowrap dark:border-indigo-900/50 dark:bg-indigo-950/40 dark:text-indigo-300"
-                        title="Ver foto de recibo adjunta"
-                      >
-                        <Camera className="h-4 w-4" />
-                        <span>Ver recibo</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => onEditLoan(loan)}
-                      className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:border-indigo-400 hover:text-indigo-700 whitespace-nowrap dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200"
-                    >
-                      <Pencil className="h-4 w-4" />
-                      <span>Editar</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleCardHistory(loan.id)}
-                      className="inline-flex h-11 items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition-colors hover:border-indigo-400 hover:text-indigo-700 whitespace-nowrap dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200 xl:hidden"
-                    >
-                      <History className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                      <span>Historial ({history.length})</span>
-                      {isExpanded ? (
-                        <ChevronUp className="h-4 w-4" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4" />
-                      )}
-                    </button>
-
-                    {confirmDeleteId === loan.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDeleteLoan(loan.id);
-                            setConfirmDeleteId(null);
-                          }}
-                          className="h-11 rounded-2xl bg-rose-600 px-3.5 text-xs font-bold text-white hover:bg-rose-700"
-                        >
-                          Eliminar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="h-11 rounded-2xl border border-slate-200 px-3 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
-                        >
-                          No
-                        </button>
+                      </span>
+                      <div>
+                        <div className="text-xs font-bold text-slate-800 sm:text-sm dark:text-slate-100">
+                          Historial ya cancelado ({settledLoansInScope.length})
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {search.trim()
+                            ? 'Coincidencias pagadas por completo'
+                            : 'Personas que ya liquidaron el 100%'}
+                        </div>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(loan.id)}
-                        className="flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-slate-700 dark:hover:bg-rose-950/30 dark:hover:text-rose-400"
-                        aria-label="Eliminar registro"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
+                    </div>
 
-                  {/* Mobile Inline Expandable Payment History */}
-                  {isExpanded && (
-                    <div
-                      className="mt-4 space-y-4 border-t border-slate-200 pt-4 xl:hidden dark:border-slate-800"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {loan.receiptDataUrl && (
-                        <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-[#151F34]">
+                    {!search.trim() && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowSettledInTab((v) => !v)}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 transition-colors hover:border-indigo-400 dark:border-slate-700 dark:bg-[#151F34] dark:text-slate-200"
+                        >
+                          <span>
+                            {showSettledInTab ? 'Ocultar aquí' : 'Ver historial'}
+                          </span>
+                          {showSettledInTab ? (
+                            <ChevronUp className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                        {!showSettledInTab && (
                           <button
                             type="button"
-                            onClick={() =>
-                              setViewingLoanReceipt({
-                                loan,
-                                receiptDataUrl: loan.receiptDataUrl!,
-                              })
-                            }
-                            className="flex min-w-0 items-center gap-3 text-left"
+                            onClick={() => {
+                              setSettledDirectionFilter(
+                                filter === 'granted'
+                                  ? 'granted'
+                                  : filter === 'received'
+                                  ? 'received'
+                                  : 'all'
+                              );
+                              setFilter('settled');
+                            }}
+                            className="inline-flex h-9 items-center rounded-xl bg-indigo-600 px-3 text-xs font-bold text-white hover:bg-indigo-700 dark:bg-indigo-500"
                           >
-                            <img
-                              src={loan.receiptDataUrl}
-                              alt={`Recibo de ${loan.title}`}
-                              referrerPolicy="no-referrer"
-                              className="h-12 w-12 shrink-0 rounded-xl border border-slate-200 object-cover dark:border-slate-700"
-                            />
-                            <div className="min-w-0">
-                              <div className="text-xs font-bold text-slate-900 dark:text-white">
-                                Comprobante del préstamo
-                              </div>
-                              <div className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                                Toca para ampliar foto
-                              </div>
-                            </div>
+                            Ir a Cancelados
                           </button>
-                          <a
-                            href={loan.receiptDataUrl}
-                            download={`recibo-prestamo-${loan.id}.jpg`}
-                            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:border-indigo-400 dark:border-slate-700 dark:bg-[#0E1525] dark:text-slate-200"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            <span>Descargar</span>
-                          </a>
-                        </div>
-                      )}
-
-                      <div>
-                        <div className="mb-3 flex items-center justify-between">
-                          <span className="inline-flex items-center gap-2 font-display text-sm font-bold text-slate-900 dark:text-white">
-                            <History className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                            Historial de abonos ({history.length})
-                          </span>
-                        </div>
-                        {renderHistoryBlock(
-                          item,
-                          history,
-                          metrics.isSettled,
-                          isGranted,
-                          loan.installments[loan.installments.length - 1]?.paidDate
                         )}
                       </div>
+                    )}
+                  </div>
+
+                  {visibleSettledInTab.length > 0 && (
+                    <div className="space-y-4">
+                      {visibleSettledInTab.map(renderLoanCard)}
                     </div>
                   )}
-                </article>
-              );
-            })}
+                </div>
+              )}
           </div>
 
           {/* Desktop Side Detail + Full Payment History Inspector */}
