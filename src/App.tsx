@@ -103,6 +103,7 @@ import {
   getLoanPushPermissionState,
   sendTestLoanPushNotification,
 } from './utils/loanNotifications';
+import { sanitizeSafeImageDataUrl } from './utils/imageCompress';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { DashboardView } from './components/DashboardView';
@@ -198,6 +199,7 @@ function readCachedState(uid: string): FinanceState | null {
             description: String(t.description ?? ''),
             category: String(t.category ?? 'Otros Gastos') as TransactionCategory,
             amount: Number.isFinite(Number(t.amount)) ? Number(t.amount) : 0,
+            receiptDataUrl: sanitizeSafeImageDataUrl(t.receiptDataUrl),
           }))
       : [];
     const safeLoans = Array.isArray(parsed.loans)
@@ -207,7 +209,18 @@ function readCachedState(uid: string): FinanceState | null {
             ...l,
             title: String(l.title ?? ''),
             counterparty: String(l.counterparty ?? ''),
-            installments: Array.isArray(l.installments) ? l.installments : [],
+            receiptDataUrl: sanitizeSafeImageDataUrl(l.receiptDataUrl),
+            installments: Array.isArray(l.installments)
+              ? l.installments.map((inst) => ({
+                  ...inst,
+                  payments: Array.isArray(inst?.payments)
+                    ? inst.payments.map((p) => ({
+                        ...p,
+                        receiptDataUrl: sanitizeSafeImageDataUrl(p?.receiptDataUrl),
+                      }))
+                    : [],
+                }))
+              : [],
           }))
       : [];
     return {
@@ -1173,7 +1186,10 @@ export default function App() {
     const uid = user?.uid;
     try {
       localStorage.removeItem(LAST_UID_KEY);
-      if (uid) clearPinSessionStorage(uid);
+      if (uid) {
+        localStorage.removeItem(`${CACHE_PREFIX}${uid}`);
+        clearPinSessionStorage(uid);
+      }
     } catch {
       // ignore
     }

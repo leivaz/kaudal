@@ -7,7 +7,115 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const firebaseWebApiKey = (() => {
+  if (process.env.FIREBASE_WEB_API_KEY?.trim()) {
+    return process.env.FIREBASE_WEB_API_KEY.trim();
+  }
+  try {
+    const raw = fs.readFileSync(
+      path.resolve(__dirname, 'firebase-applet-config.json'),
+      'utf8'
+    );
+    const parsed = JSON.parse(raw) as { apiKey?: string };
+    return String(parsed.apiKey ?? '').trim();
+  } catch {
+    return '';
+  }
+})();
+
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_REQUESTS = 15;
+const scanHitsByUid = new Map<string, number[]>();
+
+function isScanRateLimited(uid: string): boolean {
+  const now = Date.now();
+  const recent = (scanHitsByUid.get(uid) ?? []).filter(
+    (ts) => now - ts < RATE_LIMIT_WINDOW_MS
+  );
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    scanHitsByUid.set(uid, recent);
+    return true;
+  }
+  recent.push(now);
+  scanHitsByUid.set(uid, recent);
+  if (scanHitsByUid.size > 500) {
+    for (const [key, times] of scanHitsByUid.entries()) {
+      if (times.every((ts) => now - ts >= RATE_LIMIT_WINDOW_MS)) {
+        scanHitsByUid.delete(key);
+      }
+    }
+  }
+  return false;
+}
+
+async function verifyFirebaseUser(
+  authHeader: string | undefined
+): Promise<
+  | { ok: true; uid: string }
+  | { ok: false; status: number; error: string }
+> {
+  if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    return {
+      ok: false,
+      status: 401,
+      error:
+        'Debes iniciar sesión con tu cuenta verificada para usar el escaneo con IA.',
+    };
+  }
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken || idToken.length > 8192) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Sesión inválida. Recarga la app e intenta nuevamente.',
+    };
+  }
+  if (!firebaseWebApiKey) {
+    return {
+      ok: false,
+      status: 500,
+      error: 'Configuración de autenticación incompleta en el servidor.',
+    };
+  }
+
+  const lookupResp = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
+      firebaseWebApiKey
+    )}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    }
+  );
+  if (!lookupResp.ok) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Tu sesión expiró o no es válida. Vuelve a iniciar sesión.',
+    };
+  }
+  const data = (await lookupResp.json()) as {
+    users?: Array<{
+      localId?: string;
+      emailVerified?: boolean;
+      disabled?: boolean;
+    }>;
+  };
+  const fbUser = data.users?.[0];
+  if (!fbUser?.localId || fbUser.disabled || fbUser.emailVerified !== true) {
+    return {
+      ok: false,
+      status: 403,
+      error:
+        'Se requiere una cuenta verificada y activa para usar el escaneo con IA.',
+    };
+  }
+  return { ok: true, uid: fbUser.localId };
+}
+
 const app = express();
+app.disable('x-powered-by');
 app.use(express.json({ limit: '6mb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {
@@ -16,6 +124,19 @@ app.get('/api/health', (_req: Request, res: Response) => {
 
 app.post('/api/receipts/scan', async (req: Request, res: Response) => {
   try {
+    const authResult = await verifyFirebaseUser(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ error: authResult.error });
+      return;
+    }
+    if (isScanRateLimited(authResult.uid)) {
+      res.status(429).json({
+        error:
+          'Demasiados escaneos seguidos. Espera un minuto antes de intentar de nuevo.',
+      });
+      return;
+    }
+
     const body = req.body as {
       imageDataUrl?: unknown;
       expenseCategories?: unknown;

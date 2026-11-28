@@ -11,6 +11,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { sanitizeSafeImageDataUrl } from '../utils/imageCompress';
 import {
   AlertSettings,
   CategorizationRule,
@@ -370,9 +371,8 @@ export function subscribeUserFinance(
           tags: Array.isArray(d.tags)
             ? d.tags.map((t) => String(t)).filter(Boolean).slice(0, 10)
             : undefined,
-          ...(typeof d.receiptDataUrl === 'string' &&
-          d.receiptDataUrl.startsWith('data:image/')
-            ? { receiptDataUrl: d.receiptDataUrl.slice(0, 140000) }
+          ...(sanitizeSafeImageDataUrl(d.receiptDataUrl)
+            ? { receiptDataUrl: sanitizeSafeImageDataUrl(d.receiptDataUrl) }
             : {}),
         };
       });
@@ -408,15 +408,21 @@ export function subscribeUserFinance(
           tags: Array.isArray(d.tags)
             ? d.tags.map((t) => String(t)).filter(Boolean).slice(0, 10)
             : undefined,
-          ...(typeof d.receiptDataUrl === 'string' &&
-          d.receiptDataUrl.startsWith('data:image/')
-            ? { receiptDataUrl: d.receiptDataUrl.slice(0, 140000) }
+          ...(sanitizeSafeImageDataUrl(d.receiptDataUrl)
+            ? { receiptDataUrl: sanitizeSafeImageDataUrl(d.receiptDataUrl) }
             : {}),
           extraPrepaymentsTotal: Number(d.extraPrepaymentsTotal ?? 0),
           installments: Array.isArray(d.installments)
             ? d.installments.map((inst) => ({
                 ...inst,
-                payments: Array.isArray(inst?.payments) ? inst.payments : [],
+                payments: Array.isArray(inst?.payments)
+                  ? inst.payments.map((p: Record<string, unknown>) => ({
+                      ...p,
+                      ...(sanitizeSafeImageDataUrl(p?.receiptDataUrl)
+                        ? { receiptDataUrl: sanitizeSafeImageDataUrl(p?.receiptDataUrl) }
+                        : { receiptDataUrl: undefined }),
+                    }))
+                  : [],
               }))
             : [],
         };
@@ -738,11 +744,9 @@ export async function createTransactionFirestore(
   if (tx.notes?.trim()) payload.notes = tx.notes.trim().slice(0, 250);
   const cleanTags = sanitizeTags(tx.tags);
   if (cleanTags.length > 0) payload.tags = cleanTags;
-  if (
-    typeof tx.receiptDataUrl === 'string' &&
-    tx.receiptDataUrl.startsWith('data:image/')
-  ) {
-    payload.receiptDataUrl = tx.receiptDataUrl.slice(0, 140000);
+  const cleanReceipt = sanitizeSafeImageDataUrl(tx.receiptDataUrl);
+  if (cleanReceipt) {
+    payload.receiptDataUrl = cleanReceipt;
   }
 
   try {
@@ -787,11 +791,9 @@ export async function updateTransactionFirestore(
   } else {
     payload.tags = deleteField();
   }
-  if (
-    typeof tx.receiptDataUrl === 'string' &&
-    tx.receiptDataUrl.startsWith('data:image/')
-  ) {
-    payload.receiptDataUrl = tx.receiptDataUrl.slice(0, 140000);
+  const cleanReceipt = sanitizeSafeImageDataUrl(tx.receiptDataUrl);
+  if (cleanReceipt) {
+    payload.receiptDataUrl = cleanReceipt;
   } else {
     payload.receiptDataUrl = deleteField();
   }
@@ -830,17 +832,17 @@ export async function saveLoanFirestore(
       remainingBalanceAfter: Number(inst.remainingBalanceAfter ?? 0),
       status: inst.status,
       payments: Array.isArray(inst.payments)
-        ? inst.payments.map((p) => ({
-            id: p.id,
-            date: p.date,
-            amount: Number(p.amount),
-            ...(p.accountId ? { accountId: p.accountId } : {}),
-            ...(p.note ? { note: p.note } : {}),
-            ...(typeof p.receiptDataUrl === 'string' &&
-            p.receiptDataUrl.startsWith('data:image/')
-              ? { receiptDataUrl: p.receiptDataUrl.slice(0, 140000) }
-              : {}),
-          }))
+        ? inst.payments.map((p) => {
+            const cleanPayReceipt = sanitizeSafeImageDataUrl(p.receiptDataUrl);
+            return {
+              id: p.id,
+              date: p.date,
+              amount: Number(p.amount),
+              ...(p.accountId ? { accountId: p.accountId } : {}),
+              ...(p.note ? { note: p.note } : {}),
+              ...(cleanPayReceipt ? { receiptDataUrl: cleanPayReceipt } : {}),
+            };
+          })
         : [],
     };
     if (inst.paidDate) cleanInst.paidDate = inst.paidDate;
@@ -881,11 +883,9 @@ export async function saveLoanFirestore(
       if (cleanLoanTags.length > 0) {
         payload.tags = cleanLoanTags;
       }
-      if (
-        typeof loan.receiptDataUrl === 'string' &&
-        loan.receiptDataUrl.startsWith('data:image/')
-      ) {
-        payload.receiptDataUrl = loan.receiptDataUrl.slice(0, 140000);
+      const cleanLoanReceipt = sanitizeSafeImageDataUrl(loan.receiptDataUrl);
+      if (cleanLoanReceipt) {
+        payload.receiptDataUrl = cleanLoanReceipt;
       }
       await setDoc(doc(db, 'users', userId, 'loans', loan.id), payload);
     } else {
@@ -926,11 +926,9 @@ export async function saveLoanFirestore(
       } else {
         updatePayload.tags = deleteField();
       }
-      if (
-        typeof loan.receiptDataUrl === 'string' &&
-        loan.receiptDataUrl.startsWith('data:image/')
-      ) {
-        updatePayload.receiptDataUrl = loan.receiptDataUrl.slice(0, 140000);
+      const cleanLoanReceipt = sanitizeSafeImageDataUrl(loan.receiptDataUrl);
+      if (cleanLoanReceipt) {
+        updatePayload.receiptDataUrl = cleanLoanReceipt;
       } else {
         updatePayload.receiptDataUrl = deleteField();
       }
@@ -1196,11 +1194,9 @@ export async function seedUserWorkspaceFirestore(
       if (tx.notes?.trim()) payload.notes = tx.notes.trim().slice(0, 250);
       const cleanTxTags = sanitizeTags(tx.tags);
       if (cleanTxTags.length > 0) payload.tags = cleanTxTags;
-      if (
-        typeof tx.receiptDataUrl === 'string' &&
-        tx.receiptDataUrl.startsWith('data:image/')
-      ) {
-        payload.receiptDataUrl = tx.receiptDataUrl.slice(0, 140000);
+      const cleanTxReceipt = sanitizeSafeImageDataUrl(tx.receiptDataUrl);
+      if (cleanTxReceipt) {
+        payload.receiptDataUrl = cleanTxReceipt;
       }
       batch.set(doc(db, 'users', userId, 'transactions', tx.id), payload);
     }
@@ -1230,12 +1226,26 @@ export async function seedUserWorkspaceFirestore(
       if (loan.phone) payload.phone = loan.phone.slice(0, 32);
       const cleanLoanTags = sanitizeTags(loan.tags);
       if (cleanLoanTags.length > 0) payload.tags = cleanLoanTags;
-      if (
-        typeof loan.receiptDataUrl === 'string' &&
-        loan.receiptDataUrl.startsWith('data:image/')
-      ) {
-        payload.receiptDataUrl = loan.receiptDataUrl.slice(0, 140000);
+      const cleanSeedLoanReceipt = sanitizeSafeImageDataUrl(loan.receiptDataUrl);
+      if (cleanSeedLoanReceipt) {
+        payload.receiptDataUrl = cleanSeedLoanReceipt;
       }
+      payload.installments = (loan.installments ?? []).slice(0, 360).map((inst) => ({
+        ...inst,
+        payments: Array.isArray(inst.payments)
+          ? inst.payments.map((p) => {
+              const cleanPayReceipt = sanitizeSafeImageDataUrl(p.receiptDataUrl);
+              return {
+                id: p.id,
+                date: p.date,
+                amount: Number(p.amount),
+                ...(p.accountId ? { accountId: p.accountId } : {}),
+                ...(p.note ? { note: p.note } : {}),
+                ...(cleanPayReceipt ? { receiptDataUrl: cleanPayReceipt } : {}),
+              };
+            })
+          : [],
+      }));
       batch.set(doc(db, 'users', userId, 'loans', loan.id), payload);
     }
 
@@ -1263,12 +1273,7 @@ export async function seedUserWorkspaceFirestore(
     }
 
     for (const b of seed.budgets) {
-      const safeId = b.category
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
+      const safeId = getBudgetDocId(b.category);
       batch.set(doc(db, 'users', userId, 'budgets', safeId), {
         ownerId: userId,
         category: b.category.slice(0, 60),

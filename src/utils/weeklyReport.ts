@@ -19,6 +19,7 @@ import {
   getTodayISO,
   getTransactionCurrency,
   getTxAmountInBase,
+  neutralizeCsvCell,
   roundMoney,
   toISODate,
 } from './financeMath';
@@ -357,8 +358,8 @@ export function exportWeeklyReportCSV(
   currency: CurrencyCode
 ): void {
   const escapeCell = (val: string | number) => {
-    const str = String(val ?? '').replace(/"/g, '""');
-    return `"${str}"`;
+    const safe = neutralizeCsvCell(val).replace(/"/g, '""');
+    return `"${safe}"`;
   };
 
   const rows: (string | number)[][] = [

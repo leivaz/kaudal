@@ -37,8 +37,9 @@ import {
   getTxAmountInBase,
   roundMoney,
 } from '../utils/financeMath';
-import { compressReceiptImage } from '../utils/imageCompress';
+import { compressReceiptImage, sanitizeSafeImageDataUrl } from '../utils/imageCompress';
 import { findMatchingCategorizationRule } from '../utils/categorizationRules';
+import { auth } from '../firebase';
 
 const QUICK_TAGS = ['Personal', 'Trabajo', 'Casa', 'Negocio', 'Urgente', 'Reembolsable'];
 
@@ -217,9 +218,18 @@ export const NewTransactionModal: React.FC<{
     setScanAppliedBanner(false);
     setScanningReceipt(true);
     try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) {
+        throw new Error(
+          'Inicia sesión con tu cuenta verificada para usar el escaneo con IA.'
+        );
+      }
       const resp = await fetch('/api/receipts/scan', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({
           imageDataUrl,
           expenseCategories,
@@ -958,13 +968,39 @@ export const DataBackupModal: React.FC<{
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setFeedback('El archivo de respaldo supera el límite permitido (10 MB).');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
         if (parsed && Array.isArray(parsed.loans) && Array.isArray(parsed.transactions)) {
+          const cleanTransactions = parsed.transactions.map((tx: Record<string, unknown>) => ({
+            ...tx,
+            receiptDataUrl: sanitizeSafeImageDataUrl(tx?.receiptDataUrl),
+          }));
+          const cleanLoans = parsed.loans.map((loan: Record<string, unknown>) => ({
+            ...loan,
+            receiptDataUrl: sanitizeSafeImageDataUrl(loan?.receiptDataUrl),
+            installments: Array.isArray(loan?.installments)
+              ? loan.installments.map((inst: Record<string, unknown>) => ({
+                  ...inst,
+                  payments: Array.isArray(inst?.payments)
+                    ? inst.payments.map((p: Record<string, unknown>) => ({
+                        ...p,
+                        receiptDataUrl: sanitizeSafeImageDataUrl(p?.receiptDataUrl),
+                      }))
+                    : [],
+                }))
+              : [],
+          }));
           onImportState({
             ...parsed,
+            transactions: cleanTransactions,
+            loans: cleanLoans,
             subscriptions: Array.isArray(parsed.subscriptions)
               ? parsed.subscriptions
               : [],

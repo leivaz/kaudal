@@ -1,3 +1,16 @@
+const SAFE_RECEIPT_DATA_URL_RE =
+  /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function sanitizeSafeImageDataUrl(
+  value: unknown,
+  maxLength = 140_000
+): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLength) return undefined;
+  return SAFE_RECEIPT_DATA_URL_RE.test(trimmed) ? trimmed : undefined;
+}
+
 /**
  * Compresses an uploaded receipt image in the browser using Canvas
  * so it stays compact (~40–100 KB JPEG Data URL) for fast sync and offline use.

@@ -877,13 +877,31 @@ export function buildAlerts(
     .sort((a, b) => order[a.severity] - order[b.severity]);
 }
 
+export function neutralizeCsvCell(cell: string | number | null | undefined): string {
+  if (typeof cell === 'number') {
+    return Number.isFinite(cell) ? String(cell) : '';
+  }
+  const s = String(cell ?? '');
+  if (!s) return '';
+  const isPureNumber = /^-?\d+(?:\.\d+)?$/.test(s.trim());
+  if (!isPureNumber && /^[=+\-@\t\r]/.test(s)) {
+    return `'${s}`;
+  }
+  return s;
+}
+
 export function exportToCSV(filename: string, rows: (string | number)[][]) {
   const csvContent = rows
     .map((row) =>
       row
         .map((cell) => {
-          const s = String(cell ?? '');
-          if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+          const s = neutralizeCsvCell(cell);
+          if (
+            s.includes(',') ||
+            s.includes('"') ||
+            s.includes('\n') ||
+            s.includes('\r')
+          ) {
             return `"${s.replace(/"/g, '""')}"`;
           }
           return s;
