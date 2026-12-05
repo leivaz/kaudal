@@ -111,7 +111,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         )}
 
-        <div className="hidden md:block">
+        <div className="hidden md:block lg:hidden">
           <PWAInstallButton variant="topbar" />
         </div>
 
@@ -269,18 +269,18 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenNewTransaction}
-          className="hidden h-10 items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 text-xs font-semibold text-slate-800 transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 whitespace-nowrap shrink-0 sm:inline-flex dark:border-white/15 dark:bg-white/8 dark:text-slate-100 dark:hover:border-indigo-500"
+          className="hidden h-10 items-center gap-1.5 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-600 px-4 text-xs font-bold text-white shadow-[0_6px_18px_rgba(99,102,241,0.38)] ring-1 ring-white/20 transition-all hover:from-indigo-400 hover:to-indigo-600 active:scale-95 whitespace-nowrap shrink-0 sm:inline-flex"
         >
-          <Plus className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-          <span>Movimiento</span>
+          <Plus className="h-4 w-4" />
+          <span>Nuevo movimiento</span>
         </button>
 
         <button
           type="button"
           onClick={onOpenNewLoan}
-          className="hidden h-10 items-center gap-1.5 rounded-xl bg-gradient-to-br from-indigo-500 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-sm shadow-indigo-600/25 transition-colors hover:from-indigo-400 hover:to-indigo-600 whitespace-nowrap shrink-0 sm:inline-flex"
+          className="hidden h-10 items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/80 px-3.5 text-xs font-semibold text-slate-800 transition-colors hover:border-indigo-300 hover:bg-indigo-50/50 whitespace-nowrap shrink-0 sm:inline-flex dark:border-white/15 dark:bg-white/8 dark:text-slate-100 dark:hover:border-indigo-500"
         >
-          <Landmark className="h-4 w-4" />
+          <Landmark className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
           <span>Préstamo</span>
         </button>
       </div>
