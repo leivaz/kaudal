@@ -1,0 +1,177 @@
+name: Compilar y Publicar APK (Kaudal Android)
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      web_host:
+        description: 'Dominio web de Kaudal (sin https://, ej. kaudal.vercel.app)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Generar Kaudal APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código fuente
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configurar Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Resolver dominio web y copiar iconos PWA
+        id: config
+        run: |
+          RAW_HOST="${{ github.event.inputs.web_host }}"
+          if [ -z "$RAW_HOST" ]; then
+            RAW_HOST="${{ vars.KAUDAL_WEB_HOST }}"
+          fi
+          if [ -z "$RAW_HOST" ] && [ -f twa-config.json ]; then
+            RAW_HOST=$(node -e "const c=require('./twa-config.json'); process.stdout.write((c.webHost||'').trim())")
+          fi
+          USING_DEFAULT="false"
+          if [ -z "$RAW_HOST" ]; then
+            RAW_HOST="kaudal.vercel.app"
+            USING_DEFAULT="true"
+          fi
+          CLEAN_HOST=$(echo "$RAW_HOST" | sed -E 's#^https?://##; s#/.*$##' | tr -d '[:space:]')
+          echo "web_host=$CLEAN_HOST" >> "$GITHUB_OUTPUT"
+          echo "using_default=$USING_DEFAULT" >> "$GITHUB_OUTPUT"
+
+          mkdir -p android-twa/app/src/main/res/mipmap-mdpi \
+                   android-twa/app/src/main/res/mipmap-hdpi \
+                   android-twa/app/src/main/res/mipmap-xhdpi \
+                   android-twa/app/src/main/res/mipmap-xxhdpi \
+                   android-twa/app/src/main/res/mipmap-xxxhdpi \
+                   android-twa/app/src/main/res/drawable
+
+          cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-mdpi/ic_launcher.png
+          cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-mdpi/ic_launcher_round.png
+          cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-hdpi/ic_launcher.png
+          cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-hdpi/ic_launcher_round.png
+          cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+          cp public/pwa-192x192.png android-twa/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png
+          cp public/pwa-512x512.png android-twa/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+          cp public/pwa-512x512.png android-twa/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png
+          cp public/pwa-512x512.png android-twa/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          cp public/pwa-512x512.png android-twa/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png
+          cp public/pwa-512x512.png android-twa/app/src/main/res/drawable/splash.png
+
+      - name: Preparar firma del APK
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android-twa/release.keystore
+            KEYSTORE_PASS="$ANDROID_KEYSTORE_PASSWORD"
+            KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+            echo "signing_mode=release" >> "$GITHUB_OUTPUT"
+          else
+            KEYSTORE_PASS="kaudal-build-pass"
+            KEY_ALIAS="kaudal"
+            KEY_PASS="kaudal-build-pass"
+            keytool -genkeypair -v \
+              -keystore android-twa/release.keystore \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storetype PKCS12 \
+              -storepass "$KEYSTORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=Kaudal, O=Nexowear, C=NI"
+            echo "signing_mode=temporary" >> "$GITHUB_OUTPUT"
+          fi
+
+          cat > android-twa/keystore.properties <<EOF
+          storeFile=release.keystore
+          storePassword=${KEYSTORE_PASS}
+          keyAlias=${KEY_ALIAS}
+          keyPassword=${KEY_PASS}
+          EOF
+
+          SHA256=$(keytool -list -v -keystore android-twa/release.keystore -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASS" | awk -F': ' '/SHA256:/{print $2; exit}')
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+          echo "### Huella SHA-256 del certificado APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$SHA256\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compilar APK Release
+        run: |
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          gradle -p android-twa assembleRelease \
+            -PtwaHost="${{ steps.config.outputs.web_host }}" \
+            -PversionCode="${VERSION_CODE}" \
+            -PversionName="${VERSION_NAME}" \
+            --no-daemon
+          mkdir -p dist-apk
+          cp android-twa/app/build/outputs/apk/release/app-release.apk dist-apk/kaudal.apk
+
+      - name: Guardar APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaudal-apk
+          path: dist-apk/kaudal.apk
+          retention-days: 30
+
+      - name: Actualizar descarga directa en GitHub Releases (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          REPO="${{ github.repository }}"
+          DOWNLOAD_URL="https://github.com/${REPO}/releases/latest/download/kaudal.apk"
+
+          {
+            echo "## Kaudal Android APK (${VERSION_NAME})"
+            echo ""
+            echo "- **Enlace directo de descarga:** [Descargar kaudal.apk](${DOWNLOAD_URL})"
+            echo "- **Dominio web configurado:** \`https://${{ steps.config.outputs.web_host }}/\`"
+            echo "- **Huella SHA-256 (para \`public/.well-known/assetlinks.json\`):** \`${{ steps.sign.outputs.sha256 }}\`"
+            if [ "${{ steps.config.outputs.using_default }}" = "true" ]; then
+              echo ""
+              echo "> **Nota:** Define la variable \`KAUDAL_WEB_HOST\` en *Settings → Secrets and variables → Actions → Variables* con tu dominio exacto de Vercel (sin \`https://\`) si es distinto a \`kaudal.vercel.app\`."
+            fi
+            if [ "${{ steps.sign.outputs.signing_mode }}" = "temporary" ]; then
+              echo ""
+              echo "> **Nota de firma:** Se generó con firma temporal. Para que los usuarios puedan actualizar sin desinstalar la app, agrega el secreto \`ANDROID_KEYSTORE_BASE64\` en GitHub Secrets."
+            fi
+          } > release-notes.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "${GITHUB_SHA}"
+          git push -f origin latest
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest dist-apk/kaudal.apk --clobber
+            gh release edit latest --title "Kaudal APK (${VERSION_NAME})" --notes-file release-notes.md --latest
+          else
+            gh release create latest dist-apk/kaudal.apk --title "Kaudal APK (${VERSION_NAME})" --notes-file release-notes.md --latest
+          fi

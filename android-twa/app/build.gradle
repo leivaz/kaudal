@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+}
+
+def twaHost = (project.findProperty('twaHost') ?: 'kaudal.vercel.app').toString().trim()
+def apkVersionCode = (project.findProperty('versionCode') ?: '1').toString().toInteger()
+def apkVersionName = (project.findProperty('versionName') ?: '1.0.0').toString().trim()
+
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+    namespace 'net.nexowear.kaudal'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "net.nexowear.kaudal"
+        minSdk 23
+        targetSdk 34
+        versionCode apkVersionCode
+        versionName apkVersionName
+
+        manifestPlaceholders = [
+            hostName: twaHost,
+            launchUrl: "https://${twaHost}/",
+            providerAuthority: "net.nexowear.kaudal.fileprovider"
+        ]
+    }
+
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            release {
+                storeFile rootProject.file(keystoreProps.getProperty('storeFile'))
+                storePassword keystoreProps.getProperty('storePassword')
+                keyAlias keystoreProps.getProperty('keyAlias')
+                keyPassword keystoreProps.getProperty('keyPassword')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+    implementation 'androidx.browser:browser:1.8.0'
+}

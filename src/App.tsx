@@ -21,7 +21,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { auth, googleProvider } from './firebase';
+import { auth, authPersistenceReady, googleProvider } from './firebase';
 import {
   clearUserCollectionsFirestore,
   createTransactionFirestore,
@@ -152,6 +152,50 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 const THEME_KEY = 'kaudal-dark-mode-v1';
 const LAST_UID_KEY = 'kaudal-last-uid-v1';
 const CACHE_PREFIX = 'kaudal-cache-v1-';
+const PENDING_REDIRECT_KEY = 'kaudal-auth-pending-redirect';
+
+function markPendingRedirect() {
+  try {
+    const stamp = String(Date.now());
+    sessionStorage.setItem(PENDING_REDIRECT_KEY, stamp);
+    localStorage.setItem(PENDING_REDIRECT_KEY, stamp);
+  } catch {
+    // ignore
+  }
+}
+
+function consumePendingRedirect(): boolean {
+  let found = false;
+  const now = Date.now();
+  try {
+    const sVal = Number(sessionStorage.getItem(PENDING_REDIRECT_KEY) || '0');
+    if (sVal > 0 && now - sVal < 5 * 60 * 1000) found = true;
+    sessionStorage.removeItem(PENDING_REDIRECT_KEY);
+  } catch {
+    // ignore
+  }
+  try {
+    const lVal = Number(localStorage.getItem(PENDING_REDIRECT_KEY) || '0');
+    if (lVal > 0 && now - lVal < 5 * 60 * 1000) found = true;
+    localStorage.removeItem(PENDING_REDIRECT_KEY);
+  } catch {
+    // ignore
+  }
+  return found;
+}
+
+function clearPendingRedirect() {
+  try {
+    sessionStorage.removeItem(PENDING_REDIRECT_KEY);
+  } catch {
+    // ignore
+  }
+  try {
+    localStorage.removeItem(PENDING_REDIRECT_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 const EMPTY_STATE: FinanceState = {
   currency: 'USD',
@@ -474,68 +518,129 @@ export default function App() {
   }, [toastMessage, pendingUndo]);
 
   useEffect(() => {
-    let settled = false;
+    let cancelled = false;
+    let redirectChecked = false;
+    let unsub: (() => void) | null = null;
+    let latestAuthUser: User | null | undefined = undefined;
+
     const fallbackTimer = window.setTimeout(() => {
-      if (!settled) {
+      if (!cancelled) {
         setAuthReady(true);
       }
-    }, 4500);
+    }, 5500);
 
-    void getRedirectResult(auth).catch((err: unknown) => {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-      if (code && code !== 'auth/no-auth-event') {
-        setAuthError(
-          err instanceof Error
-            ? err.message
-            : 'No se pudo completar el acceso con Google.'
-        );
-      }
-    });
-
-    const unsub = onAuthStateChanged(auth, (nextUser) => {
-      settled = true;
-      window.clearTimeout(fallbackTimer);
-      setUser(nextUser);
-      setAuthReady(true);
+    const applyAuthUser = (nextUser: User | null) => {
+      if (cancelled) return;
       if (nextUser) {
+        clearPendingRedirect();
         try {
           localStorage.setItem(LAST_UID_KEY, nextUser.uid);
         } catch {
           // ignore
         }
-      } else {
-        try {
-          localStorage.removeItem(LAST_UID_KEY);
-        } catch {
-          // ignore
-        }
-        setFirestoreReady(false);
-        setIsPinLocked(false);
-        workspaceEnsuredRef.current = null;
-        processedAutoDebitsRef.current.clear();
-        processedRecurringRef.current.clear();
-        mondayDeliveredRef.current = null;
-        setExchangeRates(undefined);
-        setSecuritySettings(DEFAULT_SECURITY_SETTINGS);
-        setWeeklyReportSettings(DEFAULT_WEEKLY_REPORT_SETTINGS);
-        setAccounts([]);
-        setTransactions([]);
-        setLoans([]);
-        setSubscriptions([]);
-        setBudgets([]);
-        setGoals([]);
-        setQuickTemplates([]);
-        setRecurringRules([]);
-        setCategorizationRules([]);
-        setCustomCategories([]);
+        setUser(nextUser);
+        setAuthError(null);
+        setAuthReady(true);
+        window.clearTimeout(fallbackTimer);
+        return;
       }
-    });
-    return () => {
+
+      if (!redirectChecked) {
+        // Wait until getRedirectResult finishes before concluding user is signed out
+        return;
+      }
+
+      try {
+        localStorage.removeItem(LAST_UID_KEY);
+      } catch {
+        // ignore
+      }
+      setUser(null);
+      setAuthReady(true);
       window.clearTimeout(fallbackTimer);
-      unsub();
+      setFirestoreReady(false);
+      setIsPinLocked(false);
+      workspaceEnsuredRef.current = null;
+      processedAutoDebitsRef.current.clear();
+      processedRecurringRef.current.clear();
+      mondayDeliveredRef.current = null;
+      setExchangeRates(undefined);
+      setSecuritySettings(DEFAULT_SECURITY_SETTINGS);
+      setWeeklyReportSettings(DEFAULT_WEEKLY_REPORT_SETTINGS);
+      setAccounts([]);
+      setTransactions([]);
+      setLoans([]);
+      setSubscriptions([]);
+      setBudgets([]);
+      setGoals([]);
+      setQuickTemplates([]);
+      setRecurringRules([]);
+      setCategorizationRules([]);
+      setCustomCategories([]);
+    };
+
+    void (async () => {
+      await authPersistenceReady;
+      if (cancelled) return;
+
+      unsub = onAuthStateChanged(auth, (nextUser) => {
+        latestAuthUser = nextUser;
+        applyAuthUser(nextUser);
+      });
+
+      const hadPendingRedirect = consumePendingRedirect();
+
+      try {
+        const redirectResult = await getRedirectResult(auth);
+        redirectChecked = true;
+        if (cancelled) return;
+
+        if (redirectResult?.user) {
+          applyAuthUser(redirectResult.user);
+          return;
+        }
+
+        if (hadPendingRedirect && !auth.currentUser && !latestAuthUser) {
+          setAuthError(
+            'Tu navegador bloqueó el retorno de sesión por redirección (cookies de terceros). Toca «Continuar con Google» para entrar usando la ventana directa de Google.'
+          );
+        }
+      } catch (err: unknown) {
+        redirectChecked = true;
+        if (cancelled) return;
+        clearPendingRedirect();
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        if (code === 'auth/unauthorized-domain') {
+          const host =
+            typeof window !== 'undefined' ? window.location.hostname : '';
+          setAuthError(
+            `El dominio "${host}" no está autorizado en Firebase Console → Authentication → Settings → Authorized domains.`
+          );
+        } else if (code && code !== 'auth/no-auth-event') {
+          setAuthError(
+            err instanceof Error
+              ? err.message
+              : 'No se pudo completar el acceso con Google.'
+          );
+        }
+      }
+
+      if (latestAuthUser !== undefined) {
+        applyAuthUser(latestAuthUser);
+      } else if (auth.currentUser) {
+        applyAuthUser(auth.currentUser);
+      } else {
+        applyAuthUser(null);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(fallbackTimer);
+      if (unsub) unsub();
     };
   }, []);
 
@@ -1132,11 +1237,58 @@ export default function App() {
     [alerts]
   );
 
-  const handleGoogleSignIn = async () => {
+  const formatAuthErrorMessage = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (code === 'auth/unauthorized-domain') {
+      const host =
+        typeof window !== 'undefined' ? window.location.hostname : '';
+      return `El dominio "${host}" no está autorizado en Firebase. Agrégalo en Firebase Console → Authentication → Settings → Authorized domains.`;
+    }
+    if (code === 'auth/popup-blocked') {
+      return 'Tu navegador bloqueó la ventana emergente de Google. Permite las ventanas emergentes para este sitio e intenta de nuevo.';
+    }
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request'
+    ) {
+      return 'Cerraste la ventana de Google antes de completar el acceso.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Sin conexión estable con Google. Verifica tu internet e intenta nuevamente.';
+    }
+    return err instanceof Error
+      ? err.message
+      : 'No se pudo iniciar sesión con Google.';
+  };
+
+  const handleGoogleRedirectSignIn = async () => {
     setAuthError(null);
     setSigningIn(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await authPersistenceReady;
+      markPendingRedirect();
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err: unknown) {
+      clearPendingRedirect();
+      setAuthError(formatAuthErrorMessage(err));
+      setSigningIn(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setAuthError(null);
+    setSigningIn(true);
+    clearPendingRedirect();
+    try {
+      // Invoke signInWithPopup synchronously inside the click gesture so Safari/mobile browsers do not block the popup
+      const credential = await signInWithPopup(auth, googleProvider);
+      if (credential?.user) {
+        setUser(credential.user);
+        setAuthReady(true);
+      }
     } catch (err: unknown) {
       const code =
         typeof err === 'object' && err !== null && 'code' in err
@@ -1147,36 +1299,13 @@ export default function App() {
 
       if (
         isTopLevel &&
-        (code === 'auth/popup-blocked' ||
-          code === 'auth/operation-not-supported-in-this-environment' ||
-          code === 'auth/internal-error')
+        code === 'auth/operation-not-supported-in-this-environment'
       ) {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirectErr: unknown) {
-          setAuthError(
-            redirectErr instanceof Error
-              ? redirectErr.message
-              : 'No se pudo iniciar sesión con Google.'
-          );
-          return;
-        }
+        await handleGoogleRedirectSignIn();
+        return;
       }
 
-      if (code === 'auth/popup-blocked') {
-        setAuthError(
-          'Tu navegador bloqueó la ventana de Google. Habilita las ventanas emergentes o abre la app directamente en Chrome/Safari.'
-        );
-      } else if (code === 'auth/popup-closed-by-user') {
-        setAuthError('Cerraste la ventana antes de completar el acceso.');
-      } else {
-        setAuthError(
-          err instanceof Error
-            ? err.message
-            : 'No se pudo iniciar sesión con Google.'
-        );
-      }
+      setAuthError(formatAuthErrorMessage(err));
     } finally {
       setSigningIn(false);
     }
@@ -2482,8 +2611,18 @@ export default function App() {
             </div>
 
             {authError && (
-              <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
-                {authError}
+              <div className="mt-4 space-y-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-300">
+                <p>{authError}</p>
+                {typeof window !== 'undefined' && window.self === window.top && (
+                  <button
+                    type="button"
+                    disabled={signingIn}
+                    onClick={handleGoogleRedirectSignIn}
+                    className="font-semibold underline underline-offset-2 hover:text-rose-900 dark:hover:text-rose-100"
+                  >
+                    ¿No se abre la ventana? Probar por redirección
+                  </button>
+                )}
               </div>
             )}
 

@@ -45,6 +45,21 @@ window.addEventListener('vite:preloadError', (event) => {
 // Register PWA Service Worker safely and check for updates when app returns to foreground
 try {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;
+      try {
+        const key = 'kaudal-sw-controller-reload-at';
+        const prev = Number(sessionStorage.getItem(key) || '0');
+        if (Date.now() - prev > 30000) {
+          sessionStorage.setItem(key, String(Date.now()));
+          window.location.reload();
+        }
+      } catch {
+        // ignore
+      }
+    });
+
     registerSW({
       immediate: true,
       onRegisteredSW(_swUrl, registration) {

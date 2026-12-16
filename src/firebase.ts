@@ -41,11 +41,15 @@ export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // Ensure Auth session persists across reloads, mobile Edge tabs, and PWA launches
-void setPersistence(auth, browserLocalPersistence).catch(() =>
-  setPersistence(auth, indexedDBLocalPersistence).catch(() => {
-    // fallback silently to default persistence
-  })
-);
+export const authPersistenceReady: Promise<void> = setPersistence(
+  auth,
+  browserLocalPersistence
+)
+  .catch(() =>
+    setPersistence(auth, indexedDBLocalPersistence).catch(() => {
+      // fallback silently to default persistence
+    })
+  );
 
 export async function testConnection() {
   try {

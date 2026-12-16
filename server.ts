@@ -116,6 +116,10 @@ async function verifyFirebaseUser(
 
 const app = express();
 app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  next();
+});
 app.use(express.json({ limit: '6mb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {
