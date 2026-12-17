@@ -101,7 +101,7 @@ jobs:
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ]; then
             printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android-twa/release.keystore
             KEYSTORE_PASS="$ANDROID_KEYSTORE_PASSWORD"
-            KEY_ALIAS="$ANDROID_KEY_ALIAS"
+            KEY_ALIAS="$(printf '%s' "$ANDROID_KEY_ALIAS" | tr -d '[:space:]')"
             KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
             echo "signing_mode=release" >> "$GITHUB_OUTPUT"
           else
@@ -120,9 +120,15 @@ jobs:
           fi
 
           if ! keytool -list -v -keystore android-twa/release.keystore -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASS" > /tmp/kaudal-keytool.txt 2>&1; then
-            echo "::error::No se pudo abrir release.keystore con ANDROID_KEYSTORE_PASSWORD y ANDROID_KEY_ALIAS. Verifica esos secretos en GitHub."
-            cat /tmp/kaudal-keytool.txt
-            exit 1
+            DETECTED_ALIAS=$(keytool -list -keystore android-twa/release.keystore -storepass "$KEYSTORE_PASS" 2>/dev/null | awk -F', ' '/PrivateKeyEntry/{print $1; exit}')
+            if [ -n "$DETECTED_ALIAS" ] && keytool -list -v -keystore android-twa/release.keystore -alias "$DETECTED_ALIAS" -storepass "$KEYSTORE_PASS" > /tmp/kaudal-keytool.txt 2>&1; then
+              echo "::warning::ANDROID_KEY_ALIAS no coincidía; se usó automáticamente el alias de la llave."
+              KEY_ALIAS="$DETECTED_ALIAS"
+            else
+              echo "::error::No se pudo abrir release.keystore con ANDROID_KEYSTORE_PASSWORD y ANDROID_KEY_ALIAS. Verifica esos secretos en GitHub."
+              cat /tmp/kaudal-keytool.txt
+              exit 1
+            fi
           fi
 
           SHA256=$(awk -F': ' '/SHA256:/{print $2; exit}' /tmp/kaudal-keytool.txt)
