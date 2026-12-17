@@ -12,6 +12,11 @@ if (keystorePropsFile.exists()) {
     keystorePropsFile.withInputStream { keystoreProps.load(it) }
 }
 
+def envStorePass = System.getenv('SIGNING_STORE_PASSWORD')
+def envKeyAlias = System.getenv('SIGNING_KEY_ALIAS')
+def envKeyPass = System.getenv('SIGNING_KEY_PASSWORD')
+def hasEnvSigning = envStorePass && envKeyAlias && rootProject.file('release.keystore').exists()
+
 android {
     namespace 'net.nexowear.kaudal'
     compileSdk 34
@@ -31,12 +36,12 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropsFile.exists()) {
+        if (hasEnvSigning || keystorePropsFile.exists()) {
             release {
-                storeFile rootProject.file(keystoreProps.getProperty('storeFile'))
-                storePassword keystoreProps.getProperty('storePassword')
-                keyAlias keystoreProps.getProperty('keyAlias')
-                keyPassword keystoreProps.getProperty('keyPassword')
+                storeFile rootProject.file(hasEnvSigning ? 'release.keystore' : keystoreProps.getProperty('storeFile'))
+                storePassword hasEnvSigning ? envStorePass : keystoreProps.getProperty('storePassword')
+                keyAlias hasEnvSigning ? envKeyAlias : keystoreProps.getProperty('keyAlias')
+                keyPassword hasEnvSigning ? (envKeyPass ?: envStorePass) : keystoreProps.getProperty('keyPassword')
             }
         }
     }
@@ -45,7 +50,7 @@ android {
         release {
             minifyEnabled false
             shrinkResources false
-            if (keystorePropsFile.exists()) {
+            if (hasEnvSigning || keystorePropsFile.exists()) {
                 signingConfig signingConfigs.release
             }
         }

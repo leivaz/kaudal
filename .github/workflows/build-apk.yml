@@ -119,17 +119,28 @@ jobs:
             echo "signing_mode=temporary" >> "$GITHUB_OUTPUT"
           fi
 
-          cat > android-twa/keystore.properties <<EOF
-          storeFile=release.keystore
-          storePassword=${KEYSTORE_PASS}
-          keyAlias=${KEY_ALIAS}
-          keyPassword=${KEY_PASS}
-          EOF
+          if ! keytool -list -v -keystore android-twa/release.keystore -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASS" > /tmp/kaudal-keytool.txt 2>&1; then
+            echo "::error::No se pudo abrir release.keystore con ANDROID_KEYSTORE_PASSWORD y ANDROID_KEY_ALIAS. Verifica esos secretos en GitHub."
+            cat /tmp/kaudal-keytool.txt
+            exit 1
+          fi
 
-          SHA256=$(keytool -list -v -keystore android-twa/release.keystore -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASS" | awk -F': ' '/SHA256:/{print $2; exit}')
+          SHA256=$(awk -F': ' '/SHA256:/{print $2; exit}' /tmp/kaudal-keytool.txt)
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
           echo "### Huella SHA-256 del certificado APK" >> "$GITHUB_STEP_SUMMARY"
           echo "\`$SHA256\`" >> "$GITHUB_STEP_SUMMARY"
+
+          {
+            echo "SIGNING_STORE_PASSWORD<<__KAUDAL_SIGN_EOF__"
+            printf '%s\n' "$KEYSTORE_PASS"
+            echo "__KAUDAL_SIGN_EOF__"
+            echo "SIGNING_KEY_ALIAS<<__KAUDAL_SIGN_EOF__"
+            printf '%s\n' "$KEY_ALIAS"
+            echo "__KAUDAL_SIGN_EOF__"
+            echo "SIGNING_KEY_PASSWORD<<__KAUDAL_SIGN_EOF__"
+            printf '%s\n' "$KEY_PASS"
+            echo "__KAUDAL_SIGN_EOF__"
+          } >> "$GITHUB_ENV"
 
       - name: Compilar APK Release
         run: |
