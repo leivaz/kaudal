@@ -4,7 +4,9 @@
     "target": {
       "namespace": "android_app",
       "package_name": "net.nexowear.kaudal",
-      "sha256_cert_fingerprints": []
+      "sha256_cert_fingerprints": [
+        "D8:BF:EC:7A:72:53:21:21:F1:CC:88:B7:E3:FE:47:44:A3:05:63:89:EC:BC:71:22:50:D9:44:3E:29:40:E6:E1"
+      ]
     }
   }
 ]

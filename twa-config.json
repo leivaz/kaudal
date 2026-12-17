@@ -1,5 +1,5 @@
 {
   "packageId": "net.nexowear.kaudal",
   "appName": "Kaudal",
-  "webHost": ""
+  "webHost": "kaudal.vercel.app"
 }
